@@ -58,6 +58,7 @@ needs `curl` and `jq`.
 
 [Apache 2.0](LICENSE). Plans in the library are CC BY-SA 4.0. The exercise
 drawings are CC BY-SA 4.0 too, see their
-[attribution](public/exercise-drawings/ATTRIBUTION.md).
+[attribution](public/exercise-drawings/ATTRIBUTION.md). The body map artwork is
+[MIT](public/licenses/react-native-body-highlighter.txt).
 
 This is an independent project, not affiliated with or endorsed by Nextcloud GmbH.
