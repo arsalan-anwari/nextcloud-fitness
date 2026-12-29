@@ -1,9 +1,8 @@
 name: ci
 
+# `just ci` runs the same checks on this machine before a merge. This runs by hand and before a release.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
   workflow_call:
 
 permissions:
