@@ -1,13 +1,18 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
 
-  let { id, name, class: className }: { id: string; name: string; class?: ClassValue } = $props();
+  let {
+    id,
+    name,
+    still = false,
+    class: className
+  }: { id: string; name: string; still?: boolean; class?: ClassValue } = $props();
 </script>
 
 <div role="img" aria-label={name} class={className}>
   <div class="relative isolate aspect-square">
-    {#each ["start", "end"] as pose (pose)}
-      <div class="pose" style:mask-image={`url("/exercise-drawings/${id}/${pose}.svg")`}></div>
+    {#each still ? ["start"] : ["start", "end"] as pose (pose)}
+      <div class={["pose", !still && "fading"]} style:mask-image={`url("/exercise-drawings/${id}/${pose}.svg")`}></div>
     {/each}
   </div>
 </div>
@@ -22,16 +27,16 @@
     mix-blend-mode: plus-lighter;
   }
 
-  .pose:last-child {
+  .fading:last-child {
     opacity: 0;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .pose {
+    .fading {
       animation: fade 4s ease-in-out infinite;
     }
 
-    .pose:last-child {
+    .fading:last-child {
       animation-delay: -2s;
     }
   }

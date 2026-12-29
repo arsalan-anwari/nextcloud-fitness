@@ -1,14 +1,21 @@
 import { render } from "svelte/server";
 import { expect, test } from "vitest";
+import { DIFFICULTIES, exercises, TYPES } from "../exercises/exercises";
 import { AREAS, ARTWORK, type Side } from "./artwork";
 import BodyMap from "./BodyMap.svelte";
 import { MUSCLE_AREAS } from "./muscles";
 
-const MUSCLES =
-  "Adductors,Back,Biceps,Calves,Cardio,Chest,Core,Forearms,Glutes,Grip,Hamstrings,Hips,Lats,Legs,Lower Back,Mobility,Posterior Chain,Quads,Rear Delts,Shoulders,Triceps,Upper Back".split(",");
+const MUSCLES = exercises.flatMap((exercise) => [exercise.primary_muscle, ...exercise.secondary_muscles]);
 
 test("every muscle name in the exercise list has a mapping", () => {
   expect(MUSCLES.filter((muscle) => !MUSCLE_AREAS.has(muscle))).toEqual([]);
+});
+
+test("every exercise has a valid difficulty and type", () => {
+  const invalid = exercises.filter(
+    ({ difficulty, type }) => !DIFFICULTIES.includes(difficulty) || !TYPES.includes(type)
+  );
+  expect(invalid).toEqual([]);
 });
 
 test("only mobility and cardio light up nothing", () => {
