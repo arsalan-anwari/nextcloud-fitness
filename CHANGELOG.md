@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Your measurements, plans, workouts and goal sync with your Nextcloud when you open the app and
   after every change. Settings shows when that was last done.
 - A set, skip or swap from your other phone shows up in the workout you have open.
+- Watch a video of every exercise in the app, also full screen, or open it in YouTube. Nothing is
+  loaded from YouTube before you tap.
 
 ### Changed
 - Much less text on every screen.

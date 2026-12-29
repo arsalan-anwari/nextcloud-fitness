@@ -11,6 +11,8 @@ export interface Exercise {
   description?: string;
   steps?: string[];
   mistakes?: string[];
+  youtube_id?: string;
+  youtube_channel?: string;
 }
 
 export const exercises: Exercise[] = data.exercises;

@@ -2,6 +2,7 @@
   import BodyMap from "../lib/body/BodyMap.svelte";
   import { MUSCLE_AREAS } from "../lib/body/muscles";
   import ExerciseDrawing from "../lib/exercises/ExerciseDrawing.svelte";
+  import ExerciseVideo from "../lib/exercises/ExerciseVideo.svelte";
   import { capitalize, exercises, type Exercise } from "../lib/exercises/exercises";
   import Card from "../lib/ui/Card.svelte";
   import Screen from "../lib/ui/Screen.svelte";
@@ -26,15 +27,23 @@
   </div>
 {/snippet}
 
+{#snippet drawing({ id, name }: Details)}
+  {#if shipped}<ExerciseDrawing {id} {name} class="mx-auto w-full max-w-72" />{/if}
+{/snippet}
+
 <Screen title={exercise?.name ?? "Exercise"} leave="back">
   {#if exercise}
-    {#if shipped}
-      <ExerciseDrawing id={exercise.id} name={exercise.name} class="mx-auto w-full max-w-72" />
+    {#if exercise.youtube_id}
+      <ExerciseVideo id={exercise.youtube_id} name={exercise.name} channel={exercise.youtube_channel}>
+        {@render drawing(exercise)}
+      </ExerciseVideo>
+    {:else}
+      {@render drawing(exercise)}
     {/if}
     {#if exercise.description}<p>{exercise.description}</p>{/if}
     <Card>
-      <div class="flex items-center gap-4">
-        <div class="flex min-w-0 flex-1 flex-col gap-3">
+      <div class="flex flex-wrap items-center gap-4">
+        <div class="flex min-w-0 flex-1 basis-32 flex-col gap-3">
           <dl class="flex flex-col gap-3">
             {@render muscles("Primary", exercise.primary_muscle, "bg-accent")}
             {#if exercise.secondary_muscles?.length}
@@ -45,7 +54,7 @@
             {exercise.equipment}{#if exercise.difficulty}{" "}· {capitalize(exercise.difficulty)}{/if}
           </p>
         </div>
-        <div inert class="flex w-36 shrink-0 gap-2">
+        <div inert class="flex w-36 max-w-full shrink-0 gap-2">
           {#each ["front", "back"] as const as side (side)}
             <BodyMap
               {side}
