@@ -1,0 +1,187 @@
+import { exercises, type Exercise } from "../exercises/exercises";
+import type { Plan, PlanItem } from "../workouts";
+
+export const MAX_WEEKS = 52;
+export const MAX_DAYS = 7;
+export const MAX_TITLE = 60;
+export const MAX_DAY_NAME = 40;
+
+export type NewPlan = Omit<Plan, "id"> & { id?: string };
+
+/** A number is null while its field is empty or wrong */
+export interface DraftItem extends Pick<PlanItem, "exercise" | "per_side" | "note"> {
+  key: string;
+  sets: number | null;
+  timed: boolean;
+  from: number | null;
+  to: number | null;
+  weight: number | null;
+  rest: number | null;
+}
+
+export interface DraftDay {
+  key: string;
+  /** Empty means "Day 1", "Day 2" and so on, by its place in the week */
+  name: string;
+  items: DraftItem[];
+}
+
+export interface DraftWeek {
+  key: string;
+  days: DraftDay[];
+}
+
+export interface Draft {
+  title: string;
+  weeks: DraftWeek[];
+}
+
+export interface Problem {
+  /** The id of the element to fix */
+  target: string;
+  week?: number;
+  message: string;
+}
+
+export const emptyPlan: NewPlan = {
+  schema: 1,
+  version: 1,
+  title: "",
+  summary: "Made in the app",
+  level: "beginner",
+  weeks: 1,
+  days_per_week: 1,
+  license: "CC0-1.0",
+  schedule: [{ days: [{ name: "Day 1", items: [] }] }]
+};
+
+let lastKey = 0;
+const newKey = () => `draft-${++lastKey}`;
+
+export const newDay = (): DraftDay => ({ key: newKey(), name: "", items: [] });
+
+export const newWeek = (): DraftWeek => ({ key: newKey(), days: [newDay()] });
+
+export const targetFor = (timed: boolean) => (timed ? { from: 30, to: null } : { from: 8, to: 12 });
+
+const HELD = ["farmer-carry", "hollow-body-hold", "plank", "side-plank", "wall-sit"];
+
+export function newItem({ id, type }: Exercise): DraftItem {
+  const timed = type !== "strength" || HELD.includes(id);
+  return { key: newKey(), exercise: id, sets: 3, timed, ...targetFor(timed), weight: null, rest: 90 };
+}
+
+export const copyDay = (day: DraftDay): DraftDay => ({
+  ...day,
+  key: newKey(),
+  items: day.items.map((item) => ({ ...item, key: newKey() }))
+});
+
+export const copyWeek = (week: DraftWeek): DraftWeek => ({ key: newKey(), days: week.days.map(copyDay) });
+
+export function move<T>(list: T[], from: number, to: number) {
+  list.splice(to, 0, ...list.splice(from, 1));
+}
+
+/** A schedule shorter than the plan repeats */
+export const planWeeks = ({ weeks, schedule }: Pick<Plan, "weeks" | "schedule">) =>
+  Array.from({ length: weeks }, (_, week) => schedule[week % schedule.length]);
+
+export const copyTitle = (title: string) =>
+  `${[...title].slice(0, MAX_TITLE - " copy".length).join("").trimEnd()} copy`;
+
+function toDraftItem(item: PlanItem): DraftItem {
+  const { exercise, per_side, note, sets, reps, reps_max, seconds, seconds_max, weight_kg, rest_seconds } = item;
+  return {
+    key: newKey(),
+    exercise,
+    per_side,
+    note,
+    sets,
+    timed: seconds !== undefined,
+    from: seconds ?? reps ?? null,
+    to: seconds_max ?? reps_max ?? null,
+    weight: weight_kg ?? null,
+    rest: rest_seconds
+  };
+}
+
+export function toItem({ exercise, per_side, note, sets, timed, from, to, weight, rest }: DraftItem) {
+  const max = to !== null && from !== null && to > from ? to : undefined;
+  return {
+    exercise,
+    sets,
+    ...(timed ? { seconds: from, seconds_max: max } : { reps: from, reps_max: max }),
+    per_side,
+    weight_kg: weight ?? undefined,
+    rest_seconds: rest,
+    note
+  } as PlanItem;
+}
+
+export const toDraft = (plan: NewPlan): Draft => ({
+  title: plan.title,
+  weeks: planWeeks(plan).map(({ days }) => ({
+    key: newKey(),
+    days: days.map(({ name, items }, index) => ({
+      key: newKey(),
+      name: name === `Day ${index + 1}` ? "" : name,
+      items: items.map(toDraftItem)
+    }))
+  }))
+});
+
+/** Everything the builder does not edit comes from the original plan */
+export const toPlan = (original: NewPlan, { title, weeks }: Draft): NewPlan => ({
+  ...original,
+  title: title.trim(),
+  weeks: weeks.length,
+  days_per_week: Math.max(...weeks.map(({ days }) => days.length)),
+  schedule: weeks.map(({ days }) => ({
+    days: days.map(({ name, items }, index) => ({
+      name: name.trim() || `Day ${index + 1}`,
+      items: items.map(toItem)
+    }))
+  }))
+});
+
+export function itemProblem({ sets, timed, from, to, rest }: DraftItem) {
+  if (sets === null) return "Enter how many sets";
+  if (from === null) return timed ? "Enter how many seconds" : "Enter how many reps";
+  if (to !== null && to < from) return `Enter ${from} or more as the highest ${timed ? "seconds" : "reps"}`;
+  if (rest === null) return "Enter the rest time";
+  return "";
+}
+
+export function findProblems({ title, weeks }: Draft): Problem[] {
+  const inDays = weeks.flatMap(({ days }, week) =>
+    days.flatMap((day) =>
+      day.items.length === 0
+        ? [{ target: `${day.key}-add`, week, message: "Add an exercise to this day" }]
+        : day.items.map((item) => ({ target: item.key, week, message: itemProblem(item) }))
+    )
+  );
+  const name = { target: "plan-name", message: title.trim() ? "" : "Give your plan a name" };
+  return [name, ...inDays].filter(({ message }) => message);
+}
+
+export function summarize(item: PlanItem) {
+  const { sets, reps, reps_max, seconds, seconds_max, per_side, weight_kg, rest_seconds } = item;
+  const max = reps_max ?? seconds_max;
+  const amount = `${reps ?? seconds}${max ? `-${max}` : ""}${seconds ? " s" : ""}`;
+  return [
+    `${sets} x ${amount}${per_side ? " per side" : ""}`,
+    weight_kg !== undefined && `${weight_kg} kg`,
+    rest_seconds ? `rest ${rest_seconds} s` : "no rest"
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+const count = (amount: number, word: string) => `${amount} ${word}${amount === 1 ? "" : "s"}`;
+
+export const planLength = (weeks: number, daysPerWeek: number) =>
+  `${count(weeks, "week")}, ${count(daysPerWeek, "day")} a week`;
+
+export const exerciseName = (id: string, own: Plan["exercises"] = []) =>
+  [...own, ...exercises].find((exercise) => exercise.id === id)?.name ?? id;
