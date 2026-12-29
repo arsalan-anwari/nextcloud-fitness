@@ -30,6 +30,19 @@
       licence: "Unlicense",
       addresses: ["github.com/yuhonas/free-exercise-db"]
     },
+    {
+      title: "Exercise videos",
+      by: "The channel named next to each video",
+      licence: "Played by YouTube",
+      addresses: ["youtube.com"]
+    },
+    {
+      title: "Plan library",
+      by: "The author named under each plan",
+      licence: "CC BY-SA 4.0",
+      addresses: ["huggingface.co/datasets/arsalan-anwari/fitness-plans", "creativecommons.org/licenses/by-sa/4.0"],
+      file: "cc-by-sa-4.0.txt"
+    },
     { title: "Icons", by: "Lucide", licence: "ISC and MIT", addresses: ["lucide.dev"], file: "lucide.txt" }
   ];
 

@@ -25,6 +25,8 @@ use crate::{
 
 const REPO: &str = "https://huggingface.co/datasets/arsalan-anwari/fitness-plans/resolve/main/";
 const CATALOG: &str = "catalog.json";
+const EXERCISES: &str = "exercises.json";
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_JSON: u64 = 1024 * 1024;
 const MAX_ASSETS: usize = 200;
 const MAX_ASSETS_SIZE: u64 = 50 * 1024 * 1024;
@@ -91,6 +93,17 @@ pub struct Overview {
     error: Option<Error>,
 }
 
+/// What can change about an exercise without a new version of the app
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ExerciseUpdate {
+    id: String,
+    description: Option<String>,
+    steps: Option<Vec<String>>,
+    mistakes: Option<Vec<String>>,
+    youtube_id: Option<String>,
+    youtube_channel: Option<String>,
+}
+
 /// The public plans on Hugging Face, with the drawings of the installed ones
 pub struct Library {
     agent: Agent,
@@ -105,6 +118,17 @@ pub struct Library {
 #[tauri::command]
 pub async fn get_library(app: AppHandle, refresh: bool) -> Result<Overview, Error> {
     blocking(app, move |library, db| library.overview(db, refresh)).await
+}
+
+#[tauri::command]
+pub async fn get_exercises(app: AppHandle, refresh: bool) -> Result<Vec<ExerciseUpdate>, Error> {
+    blocking(app, move |library, _| {
+        if refresh {
+            library.refresh_exercises()?;
+        }
+        Ok(library.exercises())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -260,6 +284,26 @@ impl Library {
         fs::read(self.dir.join(CATALOG))
             .ok()
             .and_then(|file| parse_catalog(&file).ok())
+            .unwrap_or_default()
+    }
+
+    /// Asks the server at most once a day
+    fn refresh_exercises(&self) -> Result<(), Error> {
+        let saved = fs::metadata(self.dir.join(EXERCISES)).and_then(|file| file.modified());
+        let age = saved.ok().and_then(|time| time.elapsed().ok());
+        if age.is_some_and(|age| age < DAY) {
+            return Ok(());
+        }
+        let file = self.download(EXERCISES, MAX_JSON)?;
+        parse_exercises(&file)?;
+        let _busy = self.busy();
+        self.save(EXERCISES, &file)
+    }
+
+    fn exercises(&self) -> Vec<ExerciseUpdate> {
+        fs::read(self.dir.join(EXERCISES))
+            .ok()
+            .and_then(|file| parse_exercises(&file).ok())
             .unwrap_or_default()
     }
 
@@ -428,6 +472,31 @@ fn parse_catalog(file: &[u8]) -> Result<Vec<Summary>, Error> {
         .into_iter()
         .filter_map(|plan| serde_json::from_value(plan).ok())
         .filter(|plan: &Summary| plan.check().is_ok() && ids.insert(plan.id.clone()))
+        .collect())
+}
+
+/// Leaves out exercises this version of the app can't use
+fn parse_exercises(file: &[u8]) -> Result<Vec<ExerciseUpdate>, Error> {
+    #[derive(Deserialize)]
+    struct List {
+        schema: u32,
+        exercises: Vec<Value>,
+    }
+    let list: List = serde_json::from_slice(file).map_err(|_| Error::Invalid)?;
+    if list.schema != 1 {
+        return Err(Error::Invalid);
+    }
+    let is_video = |id: &String| {
+        id.len() == 11
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    };
+    Ok(list
+        .exercises
+        .into_iter()
+        .filter_map(|exercise| serde_json::from_value(exercise).ok())
+        .filter(|exercise: &ExerciseUpdate| exercise.youtube_id.iter().all(is_video))
         .collect())
 }
 

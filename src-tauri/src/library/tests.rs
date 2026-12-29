@@ -385,6 +385,49 @@ fn without_a_connection_the_last_catalog_stays() {
 }
 
 #[test]
+fn exercises_are_refreshed_once_a_day_and_the_last_good_list_stays() {
+    let (shelf, shop, _) = setup();
+    let list = |video: &str| {
+        let row = json!({ "id": "row", "name": "Row", "youtube_id": video, "steps": ["Pull"] });
+        let bad = json!({ "id": "bad", "youtube_id": "a/../../b?c" });
+        let wrong = json!({ "id": "wrong", "steps": "Pull" });
+        json!({ "schema": 1, "exercises": [row, bad, wrong] }).to_string()
+    };
+    let videos = || {
+        let exercises = shop.library.exercises().into_iter();
+        exercises
+            .map(|exercise| (exercise.id, exercise.youtube_id.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let wait = |time: Duration| {
+        let file = fs::File::options()
+            .write(true)
+            .open(shop.library.dir.join(EXERCISES));
+        let time = std::time::SystemTime::now() - time;
+        file.unwrap().set_modified(time).unwrap();
+    };
+    let row = |video: &str| vec![("row".to_owned(), video.to_owned())];
+    assert!(shop.library.refresh_exercises().is_err() && videos().is_empty());
+
+    shelf.put(EXERCISES, list("abc-DEF_123").as_bytes());
+    shop.library.refresh_exercises().unwrap();
+    assert_eq!(videos(), row("abc-DEF_123"));
+
+    shelf.put(EXERCISES, list("new-DEF_123").as_bytes());
+    shelf.requests();
+    shop.library.refresh_exercises().unwrap();
+    assert!(shelf.requests().is_empty());
+    wait(DAY);
+    shop.library.refresh_exercises().unwrap();
+    assert_eq!(videos(), row("new-DEF_123"));
+
+    wait(DAY);
+    shelf.put(EXERCISES, br#"{"schema":2,"exercises":[]}"#);
+    assert_eq!(shop.library.refresh_exercises(), Err(Error::Invalid));
+    assert_eq!(videos(), row("new-DEF_123"));
+}
+
+#[test]
 fn a_plan_that_breaks_a_rule_is_refused() {
     let own = "/exercises/0/frames/0";
     let asset = "/assets/0/path";
