@@ -31,7 +31,9 @@ test-sync: _dist
     set -euo pipefail
     export NEXTCLOUD_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | base64)"
     export OC_PASS="$NEXTCLOUD_ADMIN_PASSWORD" NC_PASS="$NEXTCLOUD_ADMIN_PASSWORD"
+    # In memory, because Nextcloud waits for the disk several times for every file
     docker run --detach --name fitness-sync-test --memory 1g --publish 127.0.0.1:8089:80 \
+        --tmpfs /var/www/html/data:uid=33,gid=33,mode=0770 \
         --env SQLITE_DATABASE=nextcloud --env NEXTCLOUD_ADMIN_USER=admin --env NEXTCLOUD_ADMIN_PASSWORD \
         nextcloud:apache >/dev/null
     trap 'docker rm --force --volumes fitness-sync-test >/dev/null' EXIT

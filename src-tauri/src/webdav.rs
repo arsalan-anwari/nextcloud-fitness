@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::nextcloud::{self, Credentials, User, authorization};
 
-pub const MAX_FILE: u64 = 1024 * 1024;
+pub const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_LIST: u64 = 10 * 1024 * 1024;
 const PROPFIND: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getcontentlength/></d:prop></d:propfind>"#;
 

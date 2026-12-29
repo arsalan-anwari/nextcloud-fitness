@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
+    db::{lock, next_change},
     measurements::{Db, Result, normalize_time},
     plan::{Item, Plan, check_range, check_reps_or_seconds, check_slug},
 };
@@ -53,9 +54,9 @@ pub struct WorkoutItem {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    reps: Option<u32>,
-    weight_kg: Option<f64>,
-    rest_seconds: Option<u32>,
+    pub reps: Option<u32>,
+    pub weight_kg: Option<f64>,
+    pub rest_seconds: Option<u32>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -97,32 +98,32 @@ pub struct ItemChange {
 
 #[tauri::command(async)]
 pub fn list_plans(db: Db) -> Result<Vec<PlanOverview>, String> {
-    list(&db.lock().unwrap()).map_err(|e| e.to_string())
+    list(&lock(&db)).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn get_plan(db: Db, id: &str) -> Result<Plan, String> {
-    get(&db.lock().unwrap(), id).map_err(|e| e.to_string())
+    get(&lock(&db), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn save_plan(db: Db, plan: Plan) -> Result<String, String> {
-    save(&db.lock().unwrap(), plan).map_err(|e| e.to_string())
+    save(&lock(&db), plan).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn delete_plan(db: Db, id: &str) -> Result<(), String> {
-    delete(&db.lock().unwrap(), id).map_err(|e| e.to_string())
+    delete(&lock(&db), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn start_plan(db: Db, id: &str) -> Result<(), String> {
-    start(&db.lock().unwrap(), id).map_err(|e| e.to_string())
+    start(&lock(&db), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn get_active_plan(db: Db) -> Result<Option<ActivePlan>, String> {
-    active(&db.lock().unwrap()).map_err(|e| e.to_string())
+    active(&lock(&db)).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -138,37 +139,66 @@ pub fn save_exercise_settings(
         weight_kg,
         rest_seconds,
     };
-    save_settings(&db.lock().unwrap(), exercise, own).map_err(|e| e.to_string())
+    save_settings(&lock(&db), exercise, own).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn log_set(db: Db, set: NewSet) -> Result<String, String> {
-    log(&db.lock().unwrap(), set).map_err(|e| e.to_string())
+    log(&lock(&db), set).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn undo_set(db: Db, id: &str) -> Result<(), String> {
-    undo(&db.lock().unwrap(), id).map_err(|e| e.to_string())
+    undo(&lock(&db), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn change_item(db: Db, change: ItemChange) -> Result<WorkoutItem, String> {
-    save_change(&db.lock().unwrap(), change).map_err(|e| e.to_string())
+    save_change(&lock(&db), change).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn finish_workout(db: Db, round_id: &str, week: u32, day: u32) -> Result<(), String> {
-    finish(&db.lock().unwrap(), round_id, week, day).map_err(|e| e.to_string())
+    finish(&lock(&db), round_id, week, day).map_err(|e| e.to_string())
 }
 
-fn list(db: &Connection) -> Result<Vec<PlanOverview>> {
+/// When something was last done in the round r. Undone sets count too, nobody starts over by undoing.
+const ACTIVITY: &str = "max(r.created_at,
+    coalesce((SELECT max(created_at) FROM logged_set WHERE round_id = r.id), ''),
+    coalesce((SELECT max(created_at) FROM finished_workout WHERE round_id = r.id), ''))";
+
+/// The round that was trained in or started last, on any phone. A round can arrive in a sync
+/// before its plan, until then it does not count.
+fn active_round() -> String {
+    format!(
+        "SELECT r.id AS round_id, p.id AS plan_id, p.body, p.deleted
+         FROM plan_round r JOIN plan p ON p.id = r.plan_id
+         WHERE NOT r.deleted ORDER BY {ACTIVITY} DESC, r.id DESC LIMIT 1"
+    )
+}
+
+/// A plan that was deleted on one phone comes back when it was trained with on another one later.
+pub fn restore_trained_plans(db: &Connection) -> rusqlite::Result<()> {
+    db.execute(
+        &format!(
+            "UPDATE plan SET deleted = 0, device_id = (SELECT id FROM device), changed_at = {}
+             WHERE deleted AND EXISTS (SELECT 1 FROM plan_round r
+                 WHERE r.plan_id = plan.id AND NOT r.deleted AND {ACTIVITY} > plan.changed_at)",
+            next_change("changed_at")
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+pub fn list(db: &Connection) -> Result<Vec<PlanOverview>> {
     let rows = db
-        .prepare(
+        .prepare(&format!(
             "SELECT id, body ->> 'title', body ->> 'weeks', body ->> 'days_per_week',
-             id IS (SELECT plan_id FROM plan_round WHERE NOT deleted
-                    ORDER BY created_at DESC, rowid DESC LIMIT 1)
+             id IS (SELECT plan_id FROM ({}))
              FROM plan WHERE NOT deleted ORDER BY created_at, rowid",
-        )?
+            active_round()
+        ))?
         .query_map([], |row| {
             Ok(PlanOverview {
                 id: row.get(0)?,
@@ -182,7 +212,7 @@ fn list(db: &Connection) -> Result<Vec<PlanOverview>> {
     Ok(rows)
 }
 
-fn get(db: &Connection, id: &str) -> Result<Plan> {
+pub fn get(db: &Connection, id: &str) -> Result<Plan> {
     let body: String = db
         .query_row(
             "SELECT body FROM plan WHERE id = ?1 AND NOT deleted",
@@ -194,24 +224,36 @@ fn get(db: &Connection, id: &str) -> Result<Plan> {
     Ok(serde_json::from_str(&body)?)
 }
 
-fn save(db: &Connection, mut plan: Plan) -> Result<String> {
+pub fn save(db: &Connection, mut plan: Plan) -> Result<String> {
     if plan.id.is_empty() {
         plan.id = Uuid::new_v4().to_string();
     }
     plan.check()?;
+    let body = serde_json::to_string(&plan)?;
+    // Below webdav::MAX_FILE, otherwise other phones can't read it
+    check_range("plan size", body.len(), 1..=4_000_000)?;
     db.execute(
-        "INSERT INTO plan (id, body, device_id) VALUES (?1, ?2, (SELECT id FROM device))
-         ON CONFLICT (id) DO UPDATE SET body = excluded.body, deleted = 0,
-         changed_at = excluded.changed_at, device_id = excluded.device_id",
-        params![plan.id, serde_json::to_string(&plan)?],
+        &format!(
+            "INSERT INTO plan (id, body, device_id) VALUES (?1, ?2, (SELECT id FROM device))
+             ON CONFLICT (id) DO UPDATE SET body = excluded.body, deleted = 0,
+             changed_at = {}, device_id = excluded.device_id",
+            next_change("plan.changed_at")
+        ),
+        params![plan.id, body],
     )?;
     Ok(plan.id)
 }
 
-fn delete(db: &Connection, id: &str) -> Result<()> {
+pub fn delete(db: &Connection, id: &str) -> Result<()> {
     let deleted = db.execute(
-        "UPDATE plan SET deleted = 1, device_id = (SELECT id FROM device),
-         changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1 AND NOT deleted",
+        &format!(
+            "UPDATE plan SET deleted = 1, device_id = (SELECT id FROM device), changed_at = {}
+             WHERE id = ?1 AND NOT deleted",
+            next_change(&format!(
+                "max(changed_at, coalesce((SELECT max({ACTIVITY}) FROM plan_round r
+                                           WHERE r.plan_id = plan.id), ''))"
+            ))
+        ),
         [id],
     )?;
     if deleted == 0 {
@@ -220,10 +262,13 @@ fn delete(db: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn start(db: &Connection, plan_id: &str) -> Result<()> {
+pub fn start(db: &Connection, plan_id: &str) -> Result<()> {
     let started = db.execute(
-        "INSERT INTO plan_round (id, plan_id, device_id)
-         SELECT ?1, id, (SELECT id FROM device) FROM plan WHERE id = ?2 AND NOT deleted",
+        &format!(
+            "INSERT INTO plan_round (id, plan_id, created_at, device_id)
+             SELECT ?1, id, {}, (SELECT id FROM device) FROM plan WHERE id = ?2 AND NOT deleted",
+            next_change(&format!("(SELECT max({ACTIVITY}) FROM plan_round r)"))
+        ),
         [&Uuid::new_v4().to_string(), plan_id],
     )?;
     if started == 0 {
@@ -232,13 +277,13 @@ fn start(db: &Connection, plan_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn active(db: &Connection) -> Result<Option<ActivePlan>> {
+pub fn active(db: &Connection) -> Result<Option<ActivePlan>> {
     let round: Option<(String, String)> = db
         .query_row(
-            "SELECT round.id, plan.body FROM
-             (SELECT id, plan_id FROM plan_round WHERE NOT deleted
-              ORDER BY created_at DESC, rowid DESC LIMIT 1) round
-             JOIN plan ON plan.id = round.plan_id AND NOT plan.deleted",
+            &format!(
+                "SELECT round_id, body FROM ({}) WHERE NOT deleted",
+                active_round()
+            ),
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -310,7 +355,7 @@ fn workout_item(
             "SELECT id, item, exercise, reps, seconds, weight_kg, done_at FROM logged_set
              WHERE exercise = ?1 AND NOT deleted
              AND NOT (round_id = ?2 AND week = ?3 AND day = ?4)
-             ORDER BY julianday(done_at) DESC, rowid DESC LIMIT 1",
+             ORDER BY julianday(done_at) DESC, created_at DESC, id DESC LIMIT 1",
             params![target.exercise, round_id, week, day],
             read_set,
         )
@@ -363,27 +408,27 @@ fn logged_sets(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<V
         .prepare(
             "SELECT id, item, exercise, reps, seconds, weight_kg, done_at FROM logged_set
              WHERE round_id = ?1 AND week = ?2 AND day = ?3 AND NOT deleted
-             ORDER BY julianday(done_at), rowid",
+             ORDER BY julianday(done_at), created_at, id",
         )?
         .query_map(params![round_id, week, day], read_set)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
 }
 
-fn save_settings(db: &Connection, exercise: &str, own: Settings) -> Result<()> {
-    check_slug(exercise)?;
-    check_range("reps", own.reps, 1..=100)?;
-    check_range("weight", own.weight_kg, 0.0..=1000.0)?;
-    check_range("rest", own.rest_seconds, 0..=900)?;
+pub fn save_settings(db: &Connection, exercise: &str, own: Settings) -> Result<()> {
+    check_settings(exercise, own.reps, own.weight_kg, own.rest_seconds)?;
     db.execute(
-        "INSERT INTO exercise_settings
+        &format!(
+            "INSERT INTO exercise_settings
          (exercise, reps, weight_kg, rest_seconds, deleted, device_id)
          VALUES (?1, ?2, ?3, ?4, ?2 IS NULL AND ?3 IS NULL AND ?4 IS NULL,
                  (SELECT id FROM device))
          ON CONFLICT (exercise) DO UPDATE SET reps = excluded.reps,
          weight_kg = excluded.weight_kg, rest_seconds = excluded.rest_seconds,
-         deleted = excluded.deleted, changed_at = excluded.changed_at,
+         deleted = excluded.deleted, changed_at = {},
          device_id = excluded.device_id",
+            next_change("exercise_settings.changed_at")
+        ),
         params![exercise, own.reps, own.weight_kg, own.rest_seconds],
     )?;
     Ok(())
@@ -398,7 +443,7 @@ fn current_items(db: &Connection, round_id: &str, week: u32, day: u32) -> Result
         .ok_or_else(|| "this is not the current workout".into())
 }
 
-fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
+pub fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
     let ItemChange {
         round_id,
         week,
@@ -414,35 +459,81 @@ fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
     let planned = old.swapped_from.as_ref().unwrap_or(&old.target.exercise);
     let swap = Some(&exercise).filter(|exercise| *exercise != planned);
     db.execute(
-        "INSERT INTO workout_change
+        &format!(
+            "INSERT INTO workout_change
          (round_id, week, day, item, exercise, skipped, deleted, device_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5 IS NULL AND NOT ?6, (SELECT id FROM device))
          ON CONFLICT (round_id, week, day, item) DO UPDATE SET
          exercise = excluded.exercise, skipped = excluded.skipped,
-         deleted = excluded.deleted, changed_at = excluded.changed_at,
+         deleted = excluded.deleted, changed_at = {},
          device_id = excluded.device_id",
+            next_change("workout_change.changed_at")
+        ),
         params![round_id, week, day, item, swap, skipped],
     )?;
     items = current_items(db, &round_id, week, day)?;
     Ok(items.swap_remove(index))
 }
 
-fn log(db: &Connection, set: NewSet) -> Result<String> {
-    check_slug(&set.exercise)?;
-    check_reps_or_seconds(set.reps, set.seconds)?;
-    check_range("reps", set.reps, 1..=1000)?;
-    check_range("seconds", set.seconds, 1..=7200)?;
-    check_range("weight", set.weight_kg, 0.0..=1000.0)?;
+pub fn check_settings(
+    exercise: &str,
+    reps: Option<u32>,
+    weight_kg: Option<f64>,
+    rest_seconds: Option<u32>,
+) -> Result<()> {
+    check_slug(exercise)?;
+    check_range("reps", reps, 1..=100)?;
+    check_range("weight", weight_kg, 0.0..=1000.0)?;
+    check_range("rest", rest_seconds, 0..=900)
+}
+
+pub fn check_set(
+    exercise: &str,
+    reps: Option<u32>,
+    seconds: Option<u32>,
+    weight_kg: Option<f64>,
+) -> Result<()> {
+    check_slug(exercise)?;
+    check_reps_or_seconds(reps, seconds)?;
+    check_range("reps", reps, 1..=1000)?;
+    check_range("seconds", seconds, 1..=7200)?;
+    check_range("weight", weight_kg, 0.0..=1000.0)
+}
+
+pub fn check_place(week: u32, day: u32, item: u32) -> Result<()> {
+    check_range("week", week, 1..=52)?;
+    check_range("day", day, 1..=7)?;
+    check_range("item", item, 0..=999)
+}
+
+fn find_round(db: &Connection, id: &str) -> Result<()> {
+    db.query_row(
+        "SELECT 1 FROM plan_round WHERE id = ?1 AND NOT deleted",
+        [id],
+        |_| Ok(()),
+    )
+    .optional()?
+    .ok_or_else(|| "round not found".into())
+}
+
+pub fn log(db: &Connection, set: NewSet) -> Result<String> {
+    check_set(&set.exercise, set.reps, set.seconds, set.weight_kg)?;
+    check_place(set.week, set.day, set.item)?;
     let done_at = normalize_time(&set.done_at)?;
-    let items = current_items(db, &set.round_id, set.week, set.day)?;
-    if set.item as usize >= items.len() {
-        return Err("exercise not found".into());
-    }
+    // Not only for the current workout: a sync can finish it or change its plan while it is open
+    // on the screen, and a set that was done must still be saved.
+    find_round(db, &set.round_id)?;
     let id = Uuid::new_v4().to_string();
     db.execute(
-        "INSERT INTO logged_set
-         (id, round_id, week, day, item, exercise, reps, seconds, weight_kg, done_at, device_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, (SELECT id FROM device))",
+        &format!(
+            "INSERT INTO logged_set (id, round_id, week, day, item, exercise, reps, seconds,
+             weight_kg, done_at, created_at, device_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, {}, (SELECT id FROM device))",
+            next_change(
+                "(SELECT p.changed_at FROM plan p JOIN plan_round r ON r.plan_id = p.id
+                  WHERE r.id = ?2 AND p.deleted)"
+            )
+        ),
         params![
             id,
             set.round_id,
@@ -456,13 +547,17 @@ fn log(db: &Connection, set: NewSet) -> Result<String> {
             done_at
         ],
     )?;
+    restore_trained_plans(db)?;
     Ok(id)
 }
 
-fn undo(db: &Connection, id: &str) -> Result<()> {
+pub fn undo(db: &Connection, id: &str) -> Result<()> {
     let undone = db.execute(
-        "UPDATE logged_set SET deleted = 1, device_id = (SELECT id FROM device),
-         changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1 AND NOT deleted",
+        &format!(
+            "UPDATE logged_set SET deleted = 1, device_id = (SELECT id FROM device),
+             changed_at = {} WHERE id = ?1 AND NOT deleted",
+            next_change("changed_at")
+        ),
         [id],
     )?;
     if undone == 0 {
@@ -471,11 +566,15 @@ fn undo(db: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn finish(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<()> {
-    current_items(db, round_id, week, day)?;
+pub fn finish(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<()> {
+    check_place(week, day, 0)?;
+    find_round(db, round_id)?;
+    // Another phone can have finished it already
     db.execute(
         "INSERT INTO finished_workout (id, round_id, week, day, device_id)
-         VALUES (?1, ?2, ?3, ?4, (SELECT id FROM device))",
+         SELECT ?1, ?2, ?3, ?4, (SELECT id FROM device) WHERE NOT EXISTS
+         (SELECT 1 FROM finished_workout
+          WHERE round_id = ?2 AND week = ?3 AND day = ?4 AND NOT deleted)",
         params![Uuid::new_v4().to_string(), round_id, week, day],
     )?;
     Ok(())
@@ -633,7 +732,72 @@ mod tests {
                 done_at: "2026-12-29T12:00:00+01:00".into(),
             }]
         );
-        assert!(log(&db, set).is_err());
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        log(&db, set).unwrap();
+        assert_eq!(current(&db).1.sets.len(), 2, "training brings it back");
+    }
+
+    #[test]
+    fn a_set_is_saved_when_a_sync_took_the_workout_away() {
+        let db = started();
+        let set = squat(&db);
+        finish_current(&db);
+        log(&db, set.clone()).unwrap();
+        delete(&db, "sample").unwrap();
+        db.execute(
+            "UPDATE plan SET changed_at = '2100-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+        log(&db, set.clone()).unwrap();
+        assert_eq!(logged_sets(&db, &set.round_id, 1, 1).unwrap().len(), 2);
+        assert_eq!(current(&db).1.day, 2);
+    }
+
+    #[test]
+    fn changes_are_later_than_what_they_replace() {
+        let db = started();
+        let ahead = |table: &str, column: &str| {
+            db.execute(
+                &format!("UPDATE {table} SET {column} = '2100-12-31T23:59:59.999Z'"),
+                [],
+            )
+            .unwrap();
+        };
+        let later = |table: &str| -> bool {
+            db.query_row(
+                &format!("SELECT max(changed_at) > '2101' FROM {table}"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let own = |reps| Settings {
+            reps,
+            weight_kg: None,
+            rest_seconds: None,
+        };
+        let set = log(&db, squat(&db)).unwrap();
+        save_settings(&db, "squat", own(Some(5))).unwrap();
+        change(&db, 0, "squat", true).unwrap();
+        for table in ["plan", "logged_set", "exercise_settings", "workout_change"] {
+            ahead(table, "changed_at");
+        }
+        save_json(&db, sample());
+        undo(&db, &set).unwrap();
+        save_settings(&db, "squat", own(None)).unwrap();
+        change(&db, 0, "squat", false).unwrap();
+        for table in ["plan", "logged_set", "exercise_settings", "workout_change"] {
+            assert!(later(table), "{table}");
+        }
+
+        ahead("logged_set", "created_at");
+        let before = active(&db).unwrap().unwrap().round_id;
+        start(&db, "sample").unwrap();
+        assert_ne!(active(&db).unwrap().unwrap().round_id, before);
+        delete(&db, "sample").unwrap();
+        restore_trained_plans(&db).unwrap();
+        assert!(active(&db).unwrap().is_none(), "deleted after the last set");
     }
 
     #[test]
@@ -647,15 +811,16 @@ mod tests {
         let ids: Vec<_> = current(&db).1.sets.into_iter().map(|s| s.id).collect();
         assert_eq!(ids, [second]);
 
-        let bad: [fn(&mut NewSet); 9] = [
+        let bad: [fn(&mut NewSet); 10] = [
             |set| set.reps = None,
             |set| set.seconds = Some(30),
             |set| set.reps = Some(0),
             |set| set.weight_kg = Some(-1.0),
             |set| set.exercise = "Squat".into(),
             |set| set.done_at = "2026-12-29".into(),
-            |set| set.day = 2,
-            |set| set.item = 2,
+            |set| set.week = 53,
+            |set| set.day = 0,
+            |set| set.item = 1000,
             |set| set.round_id = "other".into(),
         ];
         for (index, spoil) in bad.iter().enumerate() {
@@ -767,8 +932,8 @@ mod tests {
         assert_eq!((again.done, workout.week, workout.day), (0, 1, 1));
         log(&db, squat(&db)).unwrap();
         finish_current(&db);
-        assert!(finish(&db, &again.round_id, 1, 1).is_err());
-        assert!(finish(&db, &plan.round_id, 1, 2).is_err());
+        finish(&db, &again.round_id, 1, 1).unwrap();
+        assert!(finish(&db, "other", 1, 2).is_err());
         let (again, workout) = current(&db);
         assert_eq!((again.done, workout.day, workout.sets.len()), (1, 2, 0));
     }

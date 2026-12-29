@@ -19,11 +19,11 @@ export type SyncError =
 
 export interface SyncStatus {
   running: boolean;
-  /** In UTC, null when this account never synced */
+  /** In UTC, null when this account never synced or there is no account */
   lastSuccess: string | null;
   /** Of the last sync, null when it succeeded */
   lastError: SyncError | null;
-  /** Files that could not be read, or only in part */
+  /** Files on the server that this account's last sync could not read, or only in part */
   skipped: number;
 }
 
@@ -39,5 +39,7 @@ export const syncStatus = () => invoke<SyncStatus>("sync_status");
 export const onMeasurementsChanged = (callback: () => void) =>
   listen("measurements-changed", callback);
 
-export const onSyncFinished = (callback: (status: SyncStatus) => void) =>
-  listen<SyncStatus>("sync-finished", ({ payload }) => callback(payload));
+/** Plans, the active workout with its sets, or exercise settings */
+export const onWorkoutsChanged = (callback: () => void) => listen("workouts-changed", callback);
+
+export const onGoalChanged = (callback: () => void) => listen("goal-changed", callback);

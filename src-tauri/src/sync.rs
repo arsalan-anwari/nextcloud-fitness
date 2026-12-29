@@ -1,30 +1,64 @@
 use std::{
     collections::BTreeSet,
     mem::take,
-    sync::{Mutex, MutexGuard},
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, async_runtime::spawn_blocking};
 use ureq::Agent;
 use uuid::Uuid;
 
 use crate::{
     account::Accounts,
-    measurements::Db,
-    mhealth::{self, Entry, FOLDERS, compare_versions, to_data_point},
+    db::lock,
+    measurements::{self, Db},
+    mhealth::{self, Entry, compare_versions, to_data_point},
     nextcloud::{self, Credentials, User},
+    plan::check_slug,
+    records::{KINDS, Kind, Record},
     webdav::{Error, Folder, Item, MAX_FILE, Written},
+    workouts,
 };
+
+/// Next to the ones for measurements. After adding a folder or accepting more in a file, empty
+/// sync_remote in a migration, or what is already known is not read again.
+const FOLDERS: [&str; 3] = ["plans", "workouts", "settings"];
 
 /// Per device, so a folder full of broken files can't keep the app from the other devices
 const MAX_READS: u32 = 1000;
 
-/// Needs ?1, the id of this phone. A row is uploaded when the server has this version of it.
-const OWN_ROWS: &str =
-    "SELECT m.*, u.path AS uploaded_path, u.changed_at IS m.changed_at AS uploaded
-    FROM measurement m LEFT JOIN sync_upload u ON u.id = m.id WHERE m.device_id = ?1";
+/// Every row this phone writes and the file it belongs in. Needs ?1, the id of this phone. The
+/// server has it in uploaded_path, and in this version when uploaded is true.
+const OWN_ROWS: &str = "SELECT tbl, row, key, ?1 || '/' || file AS path, own.changed_at,
+        u.path AS uploaded_path, u.changed_at IS own.changed_at AS uploaded
+    FROM (
+        SELECT 'measurement' AS tbl, rowid AS row, id AS key, device_id, changed_at,
+            CASE metric WHEN 'weight' THEN 'body-weight' WHEN 'body_fat' THEN 'body-fat-percentage'
+            ELSE 'body-circumference' END || '/' || substr(measured_at, 1, 7) || '.json' AS file
+        FROM measurement
+        UNION ALL SELECT 'plan', rowid, 'plan ' || id, device_id, changed_at,
+            'plans/' || id || '.json' FROM plan
+        UNION ALL SELECT 'plan_round', rowid, id, device_id, changed_at,
+            'workouts/' || substr(created_at, 1, 7) || '.json' FROM plan_round
+        UNION ALL SELECT 'logged_set', rowid, id, device_id, changed_at,
+            'workouts/' || substr(done_at, 1, 7) || '.json' FROM logged_set
+        UNION ALL SELECT 'finished_workout', rowid, id, device_id, changed_at,
+            'workouts/' || substr(created_at, 1, 7) || '.json' FROM finished_workout
+        UNION ALL SELECT 'workout_change', rowid,
+            format('change %s %d %d %d', round_id, week, day, item), device_id, changed_at,
+            'workouts/' || substr(created_at, 1, 7) || '.json' FROM workout_change
+        UNION ALL SELECT 'exercise_settings', rowid, 'exercise ' || exercise, device_id, changed_at,
+            'settings/current.json' FROM exercise_settings
+        UNION ALL SELECT 'goal', rowid, id, device_id, changed_at,
+            'settings/current.json' FROM goal
+    ) own LEFT JOIN sync_upload u ON u.id = own.key WHERE own.device_id = ?1";
+
+/// The events that tell the screens what to load again
+type Changes = BTreeSet<&'static str>;
 
 pub struct Syncer {
     agent: Agent,
@@ -37,7 +71,10 @@ struct Progress {
     /// Asked for while running, so it runs once more to include the latest changes
     again: bool,
     last_error: Option<Error>,
-    skipped: usize,
+    /// Files that could not be read in the last sync. The broken ones are in sync_remote.
+    unreadable: usize,
+    /// Of the last sync, empty when there was none on this phone. None before the first sync.
+    account: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -55,11 +92,8 @@ pub async fn sync_now(app: AppHandle) -> Result<Status, Error> {
         let (syncer, db) = (app.state::<Syncer>(), app.state::<Mutex<Connection>>());
         let changed = syncer.run(&db, || app.state::<Accounts>().credentials());
         let status = syncer.status(&db)?;
-        if changed == Some(true) {
-            let _ = app.emit("measurements-changed", ());
-        }
-        if changed.is_some() {
-            let _ = app.emit("sync-finished", &status);
+        for event in changed.unwrap_or_default() {
+            let _ = app.emit(event, ());
         }
         Ok(status)
     })
@@ -81,39 +115,51 @@ impl Syncer {
     }
 
     fn status(&self, db: &Mutex<Connection>) -> Result<Status, Error> {
-        let last_success = db
-            .lock()
-            .unwrap()
-            .query_row("SELECT last_success FROM sync_state", [], |row| row.get(0))
+        let account = self.state().account.clone();
+        // Without a row for this account nothing was synced with it yet.
+        let (last_success, broken) = lock(db)
+            .query_row(
+                "SELECT last_success, (SELECT count(*) FROM sync_remote WHERE broken)
+                 FROM sync_state WHERE ?1 IS NULL OR account = ?1",
+                [account],
+                |row| Ok((row.get(0)?, row.get::<_, u32>(1)?)),
+            )
             .optional()?
-            .flatten();
-        let state = self.state.lock().unwrap();
+            .unwrap_or_default();
+        let state = self.state();
         Ok(Status {
             running: state.running,
             last_success,
             last_error: state.last_error,
-            skipped: state.skipped,
+            skipped: state.unreadable + broken as usize,
         })
     }
 
-    /// Whether it changed local data, None when a sync was already running
+    fn state(&self) -> MutexGuard<'_, Progress> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What it changed on this phone, None when a sync was already running
     fn run(
         &self,
         db: &Mutex<Connection>,
         account: impl Fn() -> Result<(Credentials, User), nextcloud::Error>,
-    ) -> Option<bool> {
+    ) -> Option<Changes> {
         {
-            let mut state = self.state.lock().unwrap();
+            let mut state = self.state();
             if state.running {
                 state.again = true;
                 return None;
             }
             state.running = true;
         }
-        let mut changed = false;
+        let mut changed = Changes::new();
         loop {
-            let result = self.round(db, &account, &mut changed);
-            let mut state = self.state.lock().unwrap();
+            // Only for debug builds. Without it `running` would stay on after a panic, and no sync
+            // would start again. A panic in a release build ends the app.
+            let round = AssertUnwindSafe(|| self.round(db, &account, &mut changed));
+            let result = catch_unwind(round).unwrap_or(Err(Error::Storage));
+            let mut state = self.state();
             state.last_error = result.err();
             if !take(&mut state.again) {
                 state.running = false;
@@ -126,27 +172,31 @@ impl Syncer {
         &self,
         db: &Mutex<Connection>,
         account: impl Fn() -> Result<(Credentials, User), nextcloud::Error>,
-        changed: &mut bool,
+        changed: &mut Changes,
     ) -> Result<(), Error> {
+        {
+            let mut state = self.state();
+            state.unreadable = 0;
+            state.account = Some(String::new());
+        }
         let (credentials, user) = account()?;
-        let device = db
-            .lock()
-            .unwrap()
-            .query_row("SELECT id FROM device", [], |row| row.get(0))?;
+        let account = format!("{} {}", credentials.server, user.id);
+        self.state().account = Some(account.clone());
+        let device = lock(db).query_row("SELECT id FROM device", [], |row| row.get(0))?;
         let mut round = Round {
             db,
             server: Folder::new(&self.agent, &credentials, &user),
-            account: format!("{} {}", credentials.server, user.id),
+            account,
             device,
             reads: 0,
-            skipped: 0,
+            unreadable: 0,
             changed,
         };
-        round.read()?;
-        let uploaded = round.upload();
-        self.state.lock().unwrap().skipped = round.skipped;
-        uploaded?;
-        db.lock().unwrap().execute(
+        let read = round.read();
+        self.state().unreadable = round.unreadable;
+        read?;
+        round.upload()?;
+        lock(db).execute(
             "UPDATE sync_state SET last_success = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
             [],
         )?;
@@ -161,24 +211,17 @@ struct Round<'a> {
     account: String,
     device: String,
     reads: u32,
-    skipped: usize,
-    changed: &'a mut bool,
+    unreadable: usize,
+    changed: &'a mut Changes,
 }
 
+/// One row to upload
 struct OwnRow {
-    entry: Entry,
-    uploaded: bool,
-    uploaded_path: Option<String>,
-}
-
-impl OwnRow {
-    fn from_row(row: &Row) -> rusqlite::Result<Self> {
-        Ok(Self {
-            entry: Entry::from_row(row)?,
-            uploaded: row.get("uploaded")?,
-            uploaded_path: row.get("uploaded_path")?,
-        })
-    }
+    key: String,
+    changed_at: String,
+    /// False when it belongs in another file by now
+    in_place: bool,
+    point: Value,
 }
 
 impl Round<'_> {
@@ -202,9 +245,12 @@ impl Round<'_> {
         tx.execute_batch(
             "DELETE FROM sync_state;
              DELETE FROM sync_remote;
-             DELETE FROM sync_upload;
-             UPDATE measurement SET device_id = (SELECT id FROM device);",
+             DELETE FROM sync_upload;",
         )?;
+        for table in KINDS.iter().map(|kind| kind.table).chain(["measurement"]) {
+            let take_over = format!("UPDATE {table} SET device_id = (SELECT id FROM device)");
+            tx.execute(&take_over, [])?;
+        }
         tx.execute(
             "INSERT INTO sync_state (account) VALUES (?1)",
             [&self.account],
@@ -212,7 +258,7 @@ impl Round<'_> {
         Ok(tx.commit()?)
     }
 
-    /// True when everything in it was read, so it can be skipped until its ETag changes.
+    /// True when nothing in it has to be tried again, so it can be skipped until its ETag changes.
     /// Nextcloud changes the ETag of a folder with everything below it.
     fn read_folder(&mut self, folder: &str) -> Result<bool, Error> {
         let Some(mut items) = self.server.list(folder)? else {
@@ -245,15 +291,12 @@ impl Round<'_> {
             self.reads = (self.reads + 1).min(MAX_READS);
             match result {
                 Ok(true) if is_file => {}
-                Ok(true) => save_known(&self.db(), &path, item.etag.as_deref(), item.size)?,
-                Ok(false) => {
-                    complete = false;
-                    self.skipped += usize::from(is_file);
-                }
+                Ok(true) => save_known(&self.db(), &path, &item, false)?,
+                Ok(false) => complete = false,
                 Err(error) if error.stops_sync() => return Err(error),
                 Err(_) => {
                     complete = false;
-                    self.skipped += 1;
+                    self.unreadable += 1;
                 }
             }
         }
@@ -283,27 +326,34 @@ impl Round<'_> {
         Ok(())
     }
 
-    /// False when it is too large, broken or has a broken entry. The good entries still count.
+    /// A file that is too large, broken or has a broken entry is not read again until it changes.
+    /// Its good entries still count. False when the server gives no ETag to remember.
     fn read_file(&mut self, path: &str, item: &Item) -> Result<bool, Error> {
         let file = if item.size > MAX_FILE {
             None
         } else {
             self.server.read(path)?
         };
-        let entries = file.and_then(|file| mhealth::read_file(&file).ok());
-        let complete = entries
-            .as_ref()
-            .is_some_and(|entries| entries.iter().all(Result::is_ok));
+        let points = file.as_deref().map(mhealth::read_file);
 
-        let mut db = self.db();
+        let mut db = lock(self.db);
         let tx = db.transaction()?;
-        let mut changed = false;
-        for entry in entries.into_iter().flatten().flatten() {
-            changed |= merge(&tx, &entry)?;
+        let mut changed = Changes::new();
+        let mut broken = true;
+        if let Some(Ok(points)) = points {
+            broken = false;
+            for point in points {
+                match point.and_then(|point| Parsed::from_data_point(&point)) {
+                    Ok(parsed) => changed.extend(parsed.merge(&tx)?),
+                    Err(_) => broken = true,
+                }
+            }
         }
-        if complete {
-            save_known(&tx, path, item.etag.as_deref(), item.size)?;
-        } else {
+        if changed.contains(WORKOUTS) {
+            workouts::restore_trained_plans(&tx)?;
+        }
+        save_known(&tx, path, item, broken)?;
+        if broken {
             // Makes this phone write a broken file of its own again
             tx.execute(
                 "UPDATE sync_upload SET changed_at = '' WHERE path = ?1",
@@ -312,16 +362,17 @@ impl Round<'_> {
         }
         tx.commit()?;
         drop(db);
-        *self.changed |= changed;
-        Ok(complete)
+        self.changed.append(&mut changed);
+        Ok(item.etag.is_some())
     }
 
     fn upload(&mut self) -> Result<(), Error> {
         let paths: BTreeSet<String> = self
             .db()
-            .prepare(&format!("{OWN_ROWS} AND u.changed_at IS NOT m.changed_at"))?
-            .query_map([&self.device], Entry::from_row)?
-            .map(|entry| Ok(join(&self.device, &entry?.file())))
+            .prepare(&format!(
+                "SELECT DISTINCT path FROM ({OWN_ROWS}) WHERE NOT uploaded"
+            ))?
+            .query_map([&self.device], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         let mut result = Ok(());
         for path in paths {
@@ -338,16 +389,16 @@ impl Round<'_> {
         let (mut etag, _) = self.known(path)?;
         for _ in 0..3 {
             let rows = self.rows_for(path)?;
-            let found = rows.len();
-            let (points, rows): (Vec<_>, Vec<_>) = rows
-                .into_iter()
-                .filter_map(|row| Some((to_data_point(&row.entry).ok()?, row)))
-                .unzip();
+            let points: Vec<_> = rows.iter().map(|row| &row.point).collect();
             let file = serde_json::to_vec(&points).map_err(|_| Error::Storage)?;
             match self.server.write(path, etag.as_deref(), &file)? {
                 Written::Saved(etag) => {
-                    self.skipped += found - rows.len();
-                    return self.save_upload(path, etag.as_deref(), file.len() as u64, &rows);
+                    let item = Item {
+                        name: path.into(),
+                        etag,
+                        size: file.len() as u64,
+                    };
+                    return self.save_upload(path, &item, &rows);
                 }
                 Written::Changed => {}
             }
@@ -367,38 +418,45 @@ impl Round<'_> {
     /// The entries of this file, and those that moved to another month but are not uploaded there
     /// yet. Without them the server would have no copy when the upload stops in between.
     fn rows_for(&self, path: &str) -> Result<Vec<OwnRow>, Error> {
-        let mut rows: Vec<OwnRow> = self
-            .db()
-            .prepare(&format!(
-                "{OWN_ROWS} AND (instr(?2, substr(m.measured_at, 1, 7)) OR u.path = ?2)
-                 ORDER BY m.measured_at, m.id"
-            ))?
-            .query_map([&self.device, path], OwnRow::from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-        rows.retain(|row| {
-            join(&self.device, &row.entry.file()) == path
-                || (!row.uploaded && row.uploaded_path.as_deref() == Some(path))
-        });
+        let db = self.db();
+        let mut query = db.prepare(&format!(
+            "SELECT * FROM ({OWN_ROWS})
+             WHERE path = ?2 OR (uploaded_path = ?2 AND NOT uploaded) ORDER BY tbl, row"
+        ))?;
+        let mut found = query.query([&self.device, path])?;
+        let mut rows = Vec::new();
+        while let Some(row) = found.next()? {
+            let table: String = row.get("tbl")?;
+            let point = db.query_row(
+                &format!("SELECT * FROM {table} WHERE rowid = ?1"),
+                [row.get::<_, i64>("row")?],
+                |row| {
+                    Ok(match KINDS.iter().find(|kind| kind.table == table) {
+                        Some(kind) => kind.read_row(row).map(|record| kind.to_data_point(record)),
+                        None => to_data_point(&Entry::from_row(row)?),
+                    })
+                },
+            )?;
+            rows.push(OwnRow {
+                key: row.get("key")?,
+                changed_at: row.get("changed_at")?,
+                in_place: row.get::<_, String>("path")? == path,
+                // The app checks every row before it stores it.
+                point: point.map_err(|_| Error::Storage)?,
+            });
+        }
         Ok(rows)
     }
 
-    fn save_upload(
-        &self,
-        path: &str,
-        etag: Option<&str>,
-        size: u64,
-        rows: &[OwnRow],
-    ) -> Result<(), Error> {
+    fn save_upload(&self, path: &str, item: &Item, rows: &[OwnRow]) -> Result<(), Error> {
         let mut db = self.db();
         let tx = db.transaction()?;
-        save_known(&tx, path, etag, size)?;
-        for OwnRow { entry, .. } in rows {
-            if join(&self.device, &entry.file()) == path {
-                tx.execute(
-                    "INSERT OR REPLACE INTO sync_upload (id, changed_at, path) VALUES (?1, ?2, ?3)",
-                    [&entry.id, &entry.changed_at, path],
-                )?;
-            }
+        save_known(&tx, path, item, false)?;
+        for row in rows.iter().filter(|row| row.in_place) {
+            tx.execute(
+                "INSERT OR REPLACE INTO sync_upload (id, changed_at, path) VALUES (?1, ?2, ?3)",
+                [&row.key, &row.changed_at, path],
+            )?;
         }
         Ok(tx.commit()?)
     }
@@ -416,7 +474,7 @@ impl Round<'_> {
     }
 
     fn db(&self) -> MutexGuard<'_, Connection> {
-        self.db.lock().unwrap()
+        lock(self.db)
     }
 }
 
@@ -424,7 +482,11 @@ impl Round<'_> {
 fn is_ours(folder: &str, name: &str) -> bool {
     match folder.split('/').filter(|part| !part.is_empty()).count() {
         0 => Uuid::parse_str(name).is_ok_and(|id| id.to_string().eq_ignore_ascii_case(name)),
-        1 => FOLDERS.contains(&name),
+        1 => FOLDERS.contains(&name) || mhealth::FOLDERS.contains(&name),
+        _ if folder.ends_with("/settings") => name == "current.json",
+        _ if folder.ends_with("/plans") => name
+            .strip_suffix(".json")
+            .is_some_and(|id| check_slug(id).is_ok()),
         _ => {
             let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
             name.strip_suffix(".json")
@@ -448,15 +510,45 @@ fn join(folder: &str, name: &str) -> String {
     }
 }
 
-fn save_known(db: &Connection, path: &str, etag: Option<&str>, size: u64) -> rusqlite::Result<()> {
-    match etag {
+fn save_known(db: &Connection, path: &str, item: &Item, broken: bool) -> rusqlite::Result<()> {
+    match &item.etag {
         Some(etag) => db.execute(
-            "INSERT OR REPLACE INTO sync_remote (path, etag, size) VALUES (?1, ?2, ?3)",
-            params![path, etag, size as i64],
+            "INSERT OR REPLACE INTO sync_remote (path, etag, size, broken) VALUES (?1, ?2, ?3, ?4)",
+            params![path, etag, item.size as i64, broken],
         ),
         None => db.execute("DELETE FROM sync_remote WHERE path = ?1", [path]),
     }?;
     Ok(())
+}
+
+const MEASUREMENTS: &str = "measurements-changed";
+const WORKOUTS: &str = "workouts-changed";
+const GOAL: &str = "goal-changed";
+
+enum Parsed {
+    Measurement(Entry),
+    Other(&'static Kind, Record),
+}
+
+impl Parsed {
+    fn from_data_point(point: &Value) -> measurements::Result<Self> {
+        Ok(match Kind::of(point) {
+            Some(kind) => Self::Other(kind, kind.read_point(point)?),
+            None => Self::Measurement(mhealth::from_data_point(point)?),
+        })
+    }
+
+    /// What it changed, None when the local version is as new
+    fn merge(&self, db: &Connection) -> Result<Option<&'static str>, Error> {
+        let (changed, event) = match self {
+            Self::Measurement(entry) => (merge(db, entry)?, MEASUREMENTS),
+            Self::Other(kind, record) => (
+                kind.merge(db, record).map_err(|_| Error::Storage)?,
+                if kind.table == "goal" { GOAL } else { WORKOUTS },
+            ),
+        };
+        Ok(changed.then_some(event))
+    }
 }
 
 /// Whether the entry won from the local version

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
+    db::{lock, next_change},
     measurements::{Db, Result, normalize_time},
     plan::check_range,
 };
@@ -18,22 +19,36 @@ pub struct Goal {
 
 #[tauri::command(async)]
 pub fn get_goal(db: Db) -> Result<Option<Goal>, String> {
-    get(&db.lock().unwrap()).map_err(|e| e.to_string())
+    get(&lock(&db)).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn save_goal(db: Db, goal: Goal) -> Result<(), String> {
-    save(&db.lock().unwrap(), goal).map_err(|e| e.to_string())
+    save(&lock(&db), goal).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn delete_goal(db: Db) -> Result<(), String> {
-    delete(&db.lock().unwrap()).map_err(|e| e.to_string())
+    delete(&lock(&db)).map_err(|e| e.to_string())
+}
+
+/// What must also hold without the logged weights
+pub fn check_values(kind: &str, target_kg: f64, weekly_rate_kg: Option<f64>) -> Result<()> {
+    check_range("target weight", target_kg, 20.0..=500.0)?;
+    check_range("weekly rate", weekly_rate_kg, 0.1..=2.0)?;
+    let has_rate = match kind {
+        "cut" | "gain" => true,
+        "maintain" => false,
+        kind => return Err(format!("unknown goal {kind}").into()),
+    };
+    if weekly_rate_kg.is_some() != has_rate {
+        return Err("a cut or gain needs a weekly rate, maintain has none".into());
+    }
+    Ok(())
 }
 
 fn check(db: &Connection, goal: &Goal) -> Result<()> {
-    check_range("target weight", goal.target_kg, 20.0..=500.0)?;
-    check_range("weekly rate", goal.weekly_rate_kg, 0.1..=2.0)?;
+    check_values(&goal.kind, goal.target_kg, goal.weekly_rate_kg)?;
     let weight: f64 = db
         .query_row(
             "SELECT value FROM measurement WHERE metric = 'weight' AND NOT deleted
@@ -43,15 +58,11 @@ fn check(db: &Connection, goal: &Goal) -> Result<()> {
         )
         .optional()?
         .ok_or("log your weight before setting a goal")?;
-    let (fits, has_rate) = match goal.kind.as_str() {
-        "cut" => (goal.target_kg < weight, true),
-        "gain" => (goal.target_kg > weight, true),
+    let fits = match goal.kind.as_str() {
+        "cut" => goal.target_kg < weight,
+        "gain" => goal.target_kg > weight,
         // The extra gram absorbs rounding, so the limits shown in the app are accepted.
-        "maintain" => (
-            (goal.target_kg - weight).abs() <= weight * 0.02 + 0.001,
-            false,
-        ),
-        kind => return Err(format!("unknown goal {kind}").into()),
+        _ => (goal.target_kg - weight).abs() <= weight * 0.02 + 0.001,
     };
     if !fits {
         return Err(format!(
@@ -60,17 +71,19 @@ fn check(db: &Connection, goal: &Goal) -> Result<()> {
         )
         .into());
     }
-    if goal.weekly_rate_kg.is_some() != has_rate {
-        return Err("a cut or gain needs a weekly rate, maintain has none".into());
-    }
     Ok(())
 }
 
-fn get(db: &Connection) -> Result<Option<Goal>> {
+/// Phones can each have made a goal. The latest change to any of them counts, also a deletion.
+const LATEST: &str = "SELECT * FROM goal ORDER BY changed_at DESC, deleted DESC, id DESC LIMIT 1";
+
+pub fn get(db: &Connection) -> Result<Option<Goal>> {
     Ok(db
         .query_row(
-            "SELECT kind, target_kg, weekly_rate_kg, started_at FROM goal
-             WHERE NOT deleted ORDER BY changed_at DESC, rowid DESC LIMIT 1",
+            &format!(
+                "SELECT kind, target_kg, weekly_rate_kg, started_at FROM ({LATEST})
+                 WHERE NOT deleted"
+            ),
             [],
             |row| {
                 Ok(Goal {
@@ -84,16 +97,19 @@ fn get(db: &Connection) -> Result<Option<Goal>> {
         .optional()?)
 }
 
-fn save(db: &Connection, goal: Goal) -> Result<()> {
+pub fn save(db: &Connection, goal: Goal) -> Result<()> {
     check(db, &goal)?;
     db.execute(
-        "INSERT INTO goal (id, kind, target_kg, weekly_rate_kg, started_at, device_id)
-         VALUES (coalesce((SELECT id FROM goal WHERE NOT deleted
-                           ORDER BY changed_at DESC, rowid DESC LIMIT 1), ?1),
-                 ?2, ?3, ?4, ?5, (SELECT id FROM device))
-         ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, target_kg = excluded.target_kg,
-         weekly_rate_kg = excluded.weekly_rate_kg, started_at = excluded.started_at,
-         changed_at = excluded.changed_at, device_id = excluded.device_id",
+        &format!(
+            "INSERT INTO goal
+             (id, kind, target_kg, weekly_rate_kg, started_at, changed_at, device_id)
+             VALUES (coalesce((SELECT id FROM ({LATEST}) WHERE NOT deleted), ?1),
+                     ?2, ?3, ?4, ?5, {}, (SELECT id FROM device))
+             ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, target_kg = excluded.target_kg,
+             weekly_rate_kg = excluded.weekly_rate_kg, started_at = excluded.started_at,
+             changed_at = excluded.changed_at, device_id = excluded.device_id",
+            next_change("(SELECT max(changed_at) FROM goal)")
+        ),
         params![
             Uuid::new_v4().to_string(),
             goal.kind,
@@ -105,10 +121,13 @@ fn save(db: &Connection, goal: Goal) -> Result<()> {
     Ok(())
 }
 
-fn delete(db: &Connection) -> Result<()> {
+pub fn delete(db: &Connection) -> Result<()> {
     let deleted = db.execute(
-        "UPDATE goal SET deleted = 1, device_id = (SELECT id FROM device),
-         changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT deleted",
+        &format!(
+            "UPDATE goal SET deleted = 1, device_id = (SELECT id FROM device), changed_at = {}
+             WHERE id = (SELECT id FROM ({LATEST}) WHERE NOT deleted)",
+            next_change("changed_at")
+        ),
         [],
     )?;
     if deleted == 0 {

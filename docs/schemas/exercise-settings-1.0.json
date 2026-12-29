@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/exercise-settings-1.0.json",
+  "title": "Exercise settings",
+  "description": "What a person uses for an exercise instead of what the plan says. The uuid in the header follows from the exercise.",
+  "type": "object",
+  "properties": {
+    "exercise": {
+      "description": "The id of the exercise.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "reps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "weight_kg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "rest_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 900
+    }
+  },
+  "required": ["exercise"]
+}

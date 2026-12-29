@@ -1,4 +1,8 @@
-use std::{error::Error, path::Path};
+use std::{
+    error::Error,
+    path::Path,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
 
 use rusqlite::Connection;
 use uuid::Uuid;
@@ -113,7 +117,26 @@ const MIGRATIONS: &[&str] = &[
         path TEXT NOT NULL
     ) STRICT;
 ",
+    "
+    DELETE FROM sync_remote;
+    ALTER TABLE sync_remote ADD COLUMN broken INTEGER NOT NULL DEFAULT 0 CHECK (broken IN (0, 1));
+    CREATE INDEX logged_set_workout ON logged_set (round_id, week, day);
+",
 ];
+
+/// Also after a panic elsewhere, which has already rolled back its transaction
+pub fn lock(db: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    db.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// SQL for the time of a change. Always later than the version it replaces, so a slow clock
+/// can't make a change lose in a sync.
+pub fn next_change(replaced: &str) -> String {
+    format!(
+        "max(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+         coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', {replaced}, '+0.001 seconds'), ''))"
+    )
+}
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
     let mut db = Connection::open(path)?;
@@ -229,6 +252,31 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, (82.4, "a".into(), 1));
+    }
+
+    #[test]
+    fn everything_is_read_again_after_the_workout_folders_are_added() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &MIGRATIONS[..5]).unwrap();
+        db.execute_batch(
+            "INSERT INTO sync_state (account) VALUES ('me');
+             INSERT INTO sync_remote (path, etag, size) VALUES ('a', '\"1\"', 0);
+             INSERT INTO sync_upload (id, changed_at, path) VALUES ('m', '2026', 'a/b.json');
+             INSERT INTO logged_set (id, round_id, week, day, exercise, reps, done_at, device_id)
+             VALUES ('s', 'r', 1, 1, 'squat', 8, '2026-12-29T08:00:00Z', 'a');",
+        )
+        .unwrap();
+        migrate(&mut db, MIGRATIONS).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len() as u32);
+        let left: (u32, u32, u32) = db
+            .query_row(
+                "SELECT (SELECT count(*) FROM sync_remote), (SELECT count(*) FROM sync_upload),
+                 (SELECT count(*) FROM logged_set)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(left, (0, 1, 1));
     }
 
     #[test]

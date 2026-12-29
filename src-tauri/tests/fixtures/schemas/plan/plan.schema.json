@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fitness plan",
+  "type": "object",
+  "required": ["schema", "id", "version", "title", "summary", "level", "weeks", "days_per_week", "license", "schedule"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "id": { "$ref": "#/$defs/slug" },
+    "version": { "type": "integer", "minimum": 1, "description": "Raise on every published change." },
+    "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": "string" },
+    "level": { "enum": ["beginner", "intermediate", "advanced"] },
+    "goal": { "enum": ["general", "strength", "gain", "cut", "endurance", "mobility"] },
+    "weeks": { "type": "integer", "minimum": 1, "maximum": 52 },
+    "days_per_week": { "type": "integer", "minimum": 1, "maximum": 7 },
+    "license": { "type": "string" },
+    "author": { "type": "string" },
+    "schedule": {
+      "description": "Week templates. When there are fewer templates than weeks, they repeat in order.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["days"],
+        "additionalProperties": false,
+        "properties": {
+          "days": { "type": "array", "minItems": 1, "maxItems": 7, "items": { "$ref": "#/$defs/day" } }
+        }
+      }
+    },
+    "exercises": {
+      "description": "Exercises the app does not ship. Their ids must not clash with built-in ones.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/exercise" }
+    },
+    "assets": {
+      "description": "Files to download with the plan, relative to the plan folder.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "size"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "$ref": "#/$defs/asset_path" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "size": { "type": "integer", "minimum": 1, "maximum": 5242880 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+    "asset_path": { "type": "string", "pattern": "^assets/[a-z0-9-]+\\.(svg|webp)$" },
+    "day": {
+      "type": "object",
+      "required": ["name", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/item" } }
+      }
+    },
+    "item": {
+      "description": "One exercise. Counted by reps or timed by seconds, never both.",
+      "type": "object",
+      "required": ["exercise", "sets", "rest_seconds"],
+      "oneOf": [{ "required": ["reps"] }, { "required": ["seconds"] }],
+      "dependentRequired": { "reps_max": ["reps"], "seconds_max": ["seconds"] },
+      "additionalProperties": false,
+      "properties": {
+        "exercise": { "$ref": "#/$defs/slug" },
+        "sets": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "reps": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Target reps, or the low end when reps_max is set." },
+        "reps_max": { "type": "integer", "minimum": 2, "maximum": 100 },
+        "seconds": { "type": "integer", "minimum": 1, "maximum": 7200, "description": "Target time, or the low end when seconds_max is set." },
+        "seconds_max": { "type": "integer", "minimum": 2, "maximum": 7200 },
+        "per_side": { "type": "boolean", "description": "Reps or seconds count for each side." },
+        "weight_kg": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "rest_seconds": { "type": "integer", "minimum": 0, "maximum": 900 },
+        "note": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "exercise": {
+      "type": "object",
+      "required": ["id", "name", "primary_muscle", "equipment", "steps", "frames", "attribution"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "primary_muscle": { "type": "string" },
+        "secondary_muscles": { "type": "array", "items": { "type": "string" } },
+        "equipment": { "type": "string" },
+        "steps": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "frames": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/asset_path" } },
+        "youtube_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{11}$" },
+        "attribution": { "type": "string" }
+      }
+    }
+  }
+}

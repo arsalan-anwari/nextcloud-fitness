@@ -10,7 +10,6 @@ use crate::measurements::{Result, check_value, normalize_time};
 const WEIGHT: [&str; 3] = ["omh", "body-weight", "3.0"];
 const BODY_FAT: [&str; 3] = ["omh", "body-fat-percentage", "2.0"];
 const CIRCUMFERENCE: [&str; 3] = ["nextcloud-fitness", "body-circumference", "1.0"];
-// After adding a folder, empty sync_remote in a migration, or known devices are not read again.
 pub const FOLDERS: [&str; 3] = [WEIGHT[1], BODY_FAT[1], CIRCUMFERENCE[1]];
 const SITES: [&str; 6] = ["waist", "hips", "chest", "upper_arm", "thigh", "neck"];
 
@@ -39,16 +38,6 @@ impl Entry {
             deleted: row.get("deleted")?,
             device_id: row.get("device_id")?,
         })
-    }
-
-    /// Where the entry is in the folder of a device
-    pub fn file(&self) -> String {
-        let folder = match self.metric.as_str() {
-            "weight" => WEIGHT[1],
-            "body_fat" => BODY_FAT[1],
-            _ => CIRCUMFERENCE[1],
-        };
-        format!("{folder}/{:.7}.json", self.measured_at)
     }
 }
 
@@ -80,41 +69,88 @@ pub fn to_data_point(entry: &Entry) -> Result<Value> {
     if name == CIRCUMFERENCE[1] {
         body["body_site"] = entry.metric.replace('_', " ").into();
     }
-    Ok(json!({
+    Ok(data_point(
+        [namespace, name, version],
+        Header {
+            uuid: entry.id.clone(),
+            created_at: entry.created_at.clone(),
+            changed_at: entry.changed_at.clone(),
+            deleted: entry.deleted,
+            device_id: entry.device_id.clone(),
+        },
+        body,
+    ))
+}
+
+/// Which version of a data point this is
+#[derive(Clone)]
+pub struct Header {
+    pub uuid: String,
+    pub created_at: String,
+    pub changed_at: String,
+    pub deleted: bool,
+    pub device_id: String,
+}
+
+pub fn data_point([namespace, name, version]: [&str; 3], header: Header, body: Value) -> Value {
+    json!({
         "header": {
-            "uuid": entry.id,
+            "uuid": header.uuid,
             "schema_id": { "namespace": namespace, "name": name, "version": version },
-            "source_creation_date_time": entry.created_at,
+            "source_creation_date_time": header.created_at,
             "modality": "self-reported",
             "nextcloud_fitness": {
-                "changed_date_time": entry.changed_at,
-                "deleted": entry.deleted,
-                "device_id": entry.device_id,
+                "changed_date_time": header.changed_at,
+                "deleted": header.deleted,
+                "device_id": header.device_id,
             },
         },
         "body": body,
-    }))
+    })
 }
 
 /// Reads a JSON array of data points. A bad data point gives an error in its own place.
-pub fn read_file(file: &[u8]) -> Result<Vec<Result<Entry>>> {
+pub fn read_file(file: &[u8]) -> Result<impl Iterator<Item = Result<Value>>> {
     // Parsed one by one, because a number like 1e999 would otherwise fail the whole file.
     let points: Vec<&RawValue> = serde_json::from_slice(file)?;
     Ok(points
         .into_iter()
-        .map(|point| from_data_point(&serde_json::from_str(point.get())?))
-        .collect())
+        .map(|point| Ok(serde_json::from_str(point.get())?)))
 }
 
-pub fn from_data_point(point: &Value) -> Result<Entry> {
-    let id = uuid(point, "/header/uuid")?;
-    let created = date(point, "/header/source_creation_date_time")?;
-    let schema = [
+pub fn schema_id(point: &Value) -> Result<[&str; 3]> {
+    Ok([
         text(point, "/header/schema_id/namespace")?,
         text(point, "/header/schema_id/name")?,
         text(point, "/header/schema_id/version")?,
-    ];
-    let (metric, value) = match schema {
+    ])
+}
+
+/// All times are in the format SQLite writes
+pub fn header(point: &Value) -> Result<Header> {
+    let created = date(point, "/header/source_creation_date_time")?;
+    let (changed, deleted, device_id) = match point.pointer("/header/nextcloud_fitness") {
+        None => (created, false, Uuid::nil().to_string()),
+        Some(sync) => (
+            date(sync, "/changed_date_time")?,
+            sync["deleted"]
+                .as_bool()
+                .ok_or("deleted is missing or not a boolean")?,
+            uuid(sync, "/device_id")?,
+        ),
+    };
+    Ok(Header {
+        uuid: uuid(point, "/header/uuid")?,
+        created_at: utc_millis(created),
+        changed_at: utc_millis(changed),
+        deleted,
+        device_id,
+    })
+}
+
+pub fn from_data_point(point: &Value) -> Result<Entry> {
+    let header = header(point)?;
+    let (metric, value) = match schema_id(point)? {
         WEIGHT => (
             "weight",
             unit_value(point, "body_weight", "kg", kilograms_per)?,
@@ -149,25 +185,15 @@ pub fn from_data_point(point: &Value) -> Result<Entry> {
     let measured_at = "/body/effective_time_frame/date_time";
     date(point, measured_at)?;
 
-    let (changed, deleted, device_id) = match point.pointer("/header/nextcloud_fitness") {
-        None => (created, false, Uuid::nil().to_string()),
-        Some(sync) => (
-            date(sync, "/changed_date_time")?,
-            sync["deleted"]
-                .as_bool()
-                .ok_or("deleted is missing or not a boolean")?,
-            uuid(sync, "/device_id")?,
-        ),
-    };
     Ok(Entry {
-        id,
+        id: header.uuid,
         metric: metric.into(),
         value,
         measured_at: normalize_time(text(point, measured_at)?)?,
         created_at: text(point, "/header/source_creation_date_time")?.into(),
-        changed_at: utc_millis(changed),
-        deleted,
-        device_id,
+        changed_at: header.changed_at,
+        deleted: header.deleted,
+        device_id: header.device_id,
     })
 }
 
@@ -177,12 +203,12 @@ fn text<'a>(json: &'a Value, path: &str) -> Result<&'a str> {
         .ok_or_else(|| format!("{path} is missing or not a text").into())
 }
 
-fn uuid(json: &Value, path: &str) -> Result<String> {
+pub fn uuid(json: &Value, path: &str) -> Result<String> {
     let id = Uuid::parse_str(text(json, path)?).map_err(|e| format!("{path}: {e}"))?;
     Ok(id.to_string())
 }
 
-fn date(json: &Value, path: &str) -> Result<OffsetDateTime> {
+pub fn date(json: &Value, path: &str) -> Result<OffsetDateTime> {
     let date =
         OffsetDateTime::parse(text(json, path)?, &Rfc3339).map_err(|e| format!("{path}: {e}"))?;
     // Converting a date near the year 9999 to UTC panics.
@@ -262,7 +288,7 @@ fn centimeters_per(unit: &str) -> Option<f64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::{fs, path::Path};
 
     use boon::{Compiler, Schemas};
@@ -274,6 +300,9 @@ mod tests {
     const OWN: &str =
         "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas";
 
+    const PLAN: &str =
+        "https://huggingface.co/datasets/arsalan-anwari/fitness-plans/resolve/main/schema";
+
     fn check_schema(url: &str, json: &Value) -> Result<(), String> {
         let mut compiler = Compiler::new();
         compiler.enable_format_assertions();
@@ -281,6 +310,7 @@ mod tests {
             (IEEE, "tests/fixtures/schemas/ieee"),
             (OMH, "tests/fixtures/schemas/omh"),
             (OWN, "../docs/schemas"),
+            (PLAN, "tests/fixtures/schemas/plan"),
         ] {
             for file in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir)).unwrap() {
                 let file = file.unwrap();
@@ -294,7 +324,7 @@ mod tests {
         schemas.validate(json, index).map_err(|e| e.to_string())
     }
 
-    fn check_all_schemas(point: &Value) -> Result<(), String> {
+    pub fn check_all_schemas(point: &Value) -> Result<(), String> {
         let [namespace, name, version] = ["namespace", "name", "version"]
             .map(|key| point["header"]["schema_id"][key].as_str().unwrap());
         let base = if namespace == "omh" { OMH } else { OWN };
@@ -344,8 +374,11 @@ mod tests {
             for point in &points {
                 check_all_schemas(point).unwrap();
             }
-            let read = read_file(&serde_json::to_vec(&points).unwrap()).unwrap();
-            let read: Vec<_> = read.into_iter().map(|e| e.unwrap()).collect();
+            let file = serde_json::to_vec(&points).unwrap();
+            let read = read_file(&file).unwrap();
+            let read: Vec<_> = read
+                .map(|point| from_data_point(&point.unwrap()).unwrap())
+                .collect();
             assert_eq!(read, entries);
         }
     }
@@ -521,8 +554,11 @@ mod tests {
         let infinite = good.replace("80.0", "1e999");
         let deep = "[".repeat(1000) + &"]".repeat(1000);
         assert_ne!(good, infinite);
-        let read = read_file(format!("[{infinite},{deep},7,{good}]").as_bytes()).unwrap();
-        let ok: Vec<_> = read.iter().map(|e| e.is_ok()).collect();
+        let file = format!("[{infinite},{deep},7,{good}]");
+        let read = read_file(file.as_bytes()).unwrap();
+        let ok: Vec<_> = read
+            .map(|point| point.is_ok_and(|point| from_data_point(&point).is_ok()))
+            .collect();
         assert_eq!(ok, [false, false, false, true]);
         assert!(read_file(b"{}").is_err());
         assert!(read_file(b"[").is_err());

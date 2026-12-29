@@ -28,7 +28,7 @@ tauri-plugin-rest-timer = { path = "plugins/rest-timer" }
 tauri-plugin-system-accent = { path = "plugins/system-accent" }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 
 [dev-dependencies]
 boon = "0.6"

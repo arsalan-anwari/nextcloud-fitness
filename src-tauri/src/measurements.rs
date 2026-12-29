@@ -6,12 +6,10 @@ use tauri::State;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
+use crate::db::{lock, next_change};
+
 pub type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 pub type Db<'a> = State<'a, Mutex<Connection>>;
-
-// Always later than the replaced version, so a slow clock can't make a change lose in a sync.
-const NEXT_CHANGE: &str = "max(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-    strftime('%Y-%m-%dT%H:%M:%fZ', changed_at, '+0.001 seconds'))";
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,22 +27,22 @@ pub fn add_measurement(
     value: f64,
     measured_at: &str,
 ) -> Result<String, String> {
-    add(&db.lock().unwrap(), metric, value, measured_at).map_err(|e| e.to_string())
+    add(&lock(&db), metric, value, measured_at).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn edit_measurement(db: Db, id: &str, value: f64, measured_at: &str) -> Result<(), String> {
-    edit(&db.lock().unwrap(), id, value, measured_at).map_err(|e| e.to_string())
+    edit(&lock(&db), id, value, measured_at).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn delete_measurement(db: Db, id: &str) -> Result<(), String> {
-    delete(&db.lock().unwrap(), id).map_err(|e| e.to_string())
+    delete(&lock(&db), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn list_measurements(db: Db) -> Result<Vec<Measurement>, String> {
-    list(&db.lock().unwrap()).map_err(|e| e.to_string())
+    list(&lock(&db)).map_err(|e| e.to_string())
 }
 
 pub fn check_value(metric: &str, value: f64) -> Result<()> {
@@ -92,7 +90,8 @@ pub fn edit(db: &Connection, id: &str, value: f64, measured_at: &str) -> Result<
     db.execute(
         &format!(
             "UPDATE measurement SET value = ?2, measured_at = ?3,
-             device_id = (SELECT id FROM device), changed_at = {NEXT_CHANGE} WHERE id = ?1"
+             device_id = (SELECT id FROM device), changed_at = {} WHERE id = ?1",
+            next_change("changed_at")
         ),
         params![id, value, normalize_time(measured_at)?],
     )?;
@@ -103,7 +102,8 @@ pub fn delete(db: &Connection, id: &str) -> Result<()> {
     let deleted = db.execute(
         &format!(
             "UPDATE measurement SET deleted = 1, device_id = (SELECT id FROM device),
-             changed_at = {NEXT_CHANGE} WHERE id = ?1 AND NOT deleted"
+             changed_at = {} WHERE id = ?1 AND NOT deleted",
+            next_change("changed_at")
         ),
         [id],
     )?;

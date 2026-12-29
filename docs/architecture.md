@@ -67,10 +67,16 @@ Fitness/
     body-weight/2026-12.json
     body-fat-percentage/2026-12.json
     body-circumference/2026-12.json
+    workouts/2026-12.json
+    plans/<plan-id>.json
+    settings/current.json
 ```
 
-A file holds one month of data points as a JSON array. Each data point has an
-IEEE 1752.1 header, the successor of the deprecated Open mHealth header, with
+A file is a JSON array of data points. Measurements and workouts have a file per month, so
+logging a set does not upload years of them again. A workout file has the started rounds, sets,
+finished workouts and skipped or swapped exercises together, because they are read together. A
+plan has its own file, since it can be large. The goal and the exercise settings are few and
+small, so they share one. Each data point has an IEEE 1752.1 header, the successor of the deprecated Open mHealth header, with
 `modality` set to `self-reported`.
 
 | Data | Schema |
@@ -78,21 +84,23 @@ IEEE 1752.1 header, the successor of the deprecated Open mHealth header, with
 | Weight | `omh:body-weight:3.0` |
 | Body fat | `omh:body-fat-percentage:2.0` |
 | Waist and other sizes | `nextcloud-fitness:body-circumference:1.0`, Open mHealth has none |
-| Workout sets | own schema, Open mHealth has none for sets and reps |
+| Plans, workouts, exercise settings and the goal | own schemas in [`schemas`](schemas), Open mHealth has none |
 
 An edit or deletion of an entry made on another device goes into the editing device's
 own folder. When folders disagree about an entry, the latest change wins.
+Entries never depend on each other: a set is kept when its round or plan is not there yet.
 [sync-format.md](sync-format.md) has the exact rule and the format for other apps.
 
-`src-tauri/src/sync.rs` decides what to read and write, `webdav.rs` makes the requests. Only
-measurements are synced so far. `sync_now` first reads every folder, also its own, and then
-uploads the months with changes:
+`src-tauri/src/sync.rs` decides what to read and write, `webdav.rs` makes the requests.
+`mhealth.rs` turns measurements into data points and `records.rs` all other tables, with the
+same checks as the commands. `sync_now` first reads every folder, also its own, and then uploads
+the files with changes:
 
 - **Reading.** Nextcloud changes the ETag of a folder with everything below it, so a sync
   without changes is one request. `sync_remote` keeps the ETag and size of what was read
-  completely. A broken, too large or unreadable file is counted as skipped, its good entries
-  still count, and the next sync tries it again. Only names the app makes itself are used:
-  a device id, a known schema and a month.
+  completely. A broken or too large file is counted as skipped until it changes, and its good
+  entries still count. A file the server does not give is tried again in the next sync. Only
+  names the app makes itself are used: a device id, a known folder, and a month or plan id.
 - **Merging.** The comparison and the write are one transaction, and the database is never
   locked during a request, so a change made during a sync is safe.
 - **Uploading.** `sync_upload` keeps which version of an entry is in which file. An entry that
@@ -108,10 +116,26 @@ uploads the months with changes:
 An app may only write in its own folder. What it puts in the folder of another device is read,
 but that device drops it from the file at its next upload.
 
-When adding a schema to `FOLDERS` in `mhealth.rs`, empty `sync_remote` in a migration. Otherwise
-folders that were read before are skipped.
+What each phone does when two of them changed the same thing offline:
 
-`src/lib/sync.ts` has the functions and events for the screens. Nothing calls them yet.
+| What happened | Result |
+| --- | --- |
+| Both started a plan | The round that was trained in or started last is active. The other sets stay as history |
+| Both logged the same set | Both sets are kept, and one can be undone |
+| Both finished the workout | It counts once |
+| One deleted a plan, the other trained with it later | The plan comes back. Deleted after the last training, it stays deleted, and the sets are kept |
+| Both edited a plan | The latest version, as a whole. Two versions of a schedule can't be mixed safely |
+| Both skipped or swapped the same exercise, or changed its settings | The latest change |
+| Both set, changed or deleted the goal | The latest change to any goal |
+
+`restore_trained_plans` in `workouts.rs` brings a plan back after each file that is read.
+
+After adding a folder to `FOLDERS`, or accepting more in a file, empty `sync_remote` in a
+migration. Otherwise files that were read before are skipped. An app that does not know a folder
+never touches it.
+
+`src/lib/sync.ts` has the functions and events for the screens. An event only says what to load
+again.
 `just test-sync` runs the same tests against a real Nextcloud in Docker.
 
 ## Account
@@ -187,7 +211,8 @@ A plan can define exercises the app does not ship, so new ones need no app relea
 The weights and reps a user sets are stored apart from the plan, so a plan update does
 not overwrite them.
 
-Starting a plan begins a new round, and the latest round is the active plan. The next
+Starting a plan begins a new round. The round that was trained in or started last, on any
+phone, is the active plan. The next
 workout is the first one not finished in that round, whatever the weekday. Finished
 workouts and sets belong to a round, so an earlier round never counts.
 
