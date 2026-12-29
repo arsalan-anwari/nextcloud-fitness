@@ -65,9 +65,14 @@ Videos are single YouTube links from several channels, played in the YouTube pla
 ## Plans
 
 The app reads `catalog.json`, then downloads a plan's `plan.json` and the files in its
-`assets` list. Downloaded files are untrusted: check them against the schema, check
-their size and hash, and never render a downloaded SVG as inline markup.
+`assets` list. Downloaded files are untrusted: `src-tauri/src/plan.rs` applies the rules
+of the schema to every plan it stores, so change both together. Check the size and hash
+of each file, and never render a downloaded SVG as inline markup.
 
 A plan can define exercises the app does not ship, so new ones need no app release.
 The weights and reps a user sets are stored apart from the plan, so a plan update does
 not overwrite them.
+
+Starting a plan begins a new round, and the latest round is the active plan. The next
+workout is the first one not finished in that round, whatever the weekday. Finished
+workouts and sets belong to a round, so an earlier round never counts.

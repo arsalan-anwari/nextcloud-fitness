@@ -1,0 +1,118 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { PlanSummary } from "./plans/catalog";
+
+/** Counted by reps or timed by seconds, never both */
+export interface PlanItem {
+  exercise: string;
+  sets: number;
+  reps?: number;
+  reps_max?: number;
+  seconds?: number;
+  seconds_max?: number;
+  per_side?: boolean;
+  weight_kg?: number;
+  rest_seconds: number;
+  note?: string;
+}
+
+export interface PlanExercise {
+  id: string;
+  name: string;
+  primary_muscle: string;
+  secondary_muscles?: string[];
+  equipment: string;
+  steps: string[];
+  frames: string[];
+  youtube_id?: string;
+  attribution: string;
+}
+
+/** The published plan format, see plan.schema.json in the fitness-plans dataset */
+export interface Plan extends Omit<PlanSummary, "path"> {
+  schema: 1;
+  description?: string;
+  goal?: "general" | "strength" | "gain" | "cut" | "endurance" | "mobility";
+  license: string;
+  author?: string;
+  schedule: { days: { name: string; items: PlanItem[] }[] }[];
+  exercises?: PlanExercise[];
+  assets?: { path: string; sha256: string; size: number }[];
+}
+
+export interface PlanOverview {
+  id: string;
+  title: string;
+  weeks: number;
+  daysPerWeek: number;
+  active: boolean;
+}
+
+/** null means the plan decides */
+export interface ExerciseSettings {
+  reps: number | null;
+  weightKg: number | null;
+  restSeconds: number | null;
+}
+
+export interface LoggedSet {
+  id: string;
+  exercise: string;
+  reps: number | null;
+  seconds: number | null;
+  weightKg: number | null;
+  /** RFC 3339 with the UTC offset, such as 2026-12-29T08:00:00+01:00 */
+  doneAt: string;
+}
+
+export interface Workout {
+  week: number;
+  day: number;
+  name: string;
+  /** target has the user's own settings applied */
+  items: { target: PlanItem; own: ExerciseSettings | null }[];
+  sets: LoggedSet[];
+}
+
+export interface ActivePlan {
+  roundId: string;
+  planId: string;
+  title: string;
+  weeks: number;
+  done: number;
+  total: number;
+  /** null when every workout is done */
+  workout: Workout | null;
+}
+
+export interface WorkoutRef {
+  roundId: string;
+  week: number;
+  day: number;
+}
+
+export const listPlans = () => invoke<PlanOverview[]>("list_plans");
+
+export const getPlan = (id: string) => invoke<Plan>("get_plan", { id });
+
+/** Leave out the id to create a plan. Returns the id. */
+export const savePlan = (plan: Omit<Plan, "id"> & { id?: string }) =>
+  invoke<string>("save_plan", { plan });
+
+export const deletePlan = (id: string) => invoke<void>("delete_plan", { id });
+
+/** Makes the plan active and starts it from the first workout */
+export const startPlan = (id: string) => invoke<void>("start_plan", { id });
+
+export const getActivePlan = () => invoke<ActivePlan | null>("get_active_plan");
+
+/** Replaces all three settings */
+export const saveExerciseSettings = (exercise: string, settings: ExerciseSettings) =>
+  invoke<void>("save_exercise_settings", { exercise, ...settings });
+
+export const logSet = (set: WorkoutRef & Omit<LoggedSet, "id">) =>
+  invoke<string>("log_set", { set });
+
+export const undoSet = (id: string) => invoke<void>("undo_set", { id });
+
+export const finishWorkout = ({ roundId, week, day }: WorkoutRef) =>
+  invoke<void>("finish_workout", { roundId, week, day });
