@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { currentGoal } from "../lib/currentGoal.svelte";
+  import { goalText } from "../lib/goal";
   import { nav } from "../lib/navigation/nav.svelte";
   import { planLength } from "../lib/plans/draft";
   import Badge from "../lib/ui/Badge.svelte";
@@ -8,6 +10,8 @@
   import ListRow from "../lib/ui/ListRow.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import { listPlans, type PlanOverview } from "../lib/workouts";
+  import Goal from "./Goal.svelte";
+  import Measurements from "./Measurements.svelte";
   import PlanBuilder from "./PlanBuilder.svelte";
   import PlanDetail from "./PlanDetail.svelte";
 
@@ -26,7 +30,9 @@
   }
 
   $effect(() => {
-    if (nav.stack.length === 0) load();
+    if (nav.stack.length > 0) return;
+    load();
+    currentGoal.load();
   });
 </script>
 
@@ -65,4 +71,13 @@
       New plan
     </Button>
   {/if}
+  <h2 class="text-lg font-bold">Me</h2>
+  <Card>
+    <ListRow onclick={() => nav.open(Goal, {})}>
+      <span class="font-semibold">{currentGoal.value === undefined ? "Goal" : goalText(currentGoal.value)}</span>
+    </ListRow>
+    <ListRow onclick={() => nav.open(Measurements, {})}>
+      <span class="font-semibold">Measurements and history</span>
+    </ListRow>
+  </Card>
 </Screen>
