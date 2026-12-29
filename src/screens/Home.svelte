@@ -3,7 +3,7 @@
   import { recentChange } from "../lib/chart";
   import { currentGoal } from "../lib/currentGoal.svelte";
   import { formatDate, formatValue } from "../lib/format";
-  import { formatRate, goalText, judge, verdictText } from "../lib/goal";
+  import { goalText, judge, verdictText } from "../lib/goal";
   import { history } from "../lib/history.svelte";
   import LoadFailed from "../lib/LoadFailed.svelte";
   import MeasurementChart from "../lib/MeasurementChart.svelte";
@@ -12,6 +12,7 @@
   import Button from "../lib/ui/Button.svelte";
   import Card from "../lib/ui/Card.svelte";
   import Icon from "../lib/ui/Icon.svelte";
+  import IconButton from "../lib/ui/IconButton.svelte";
   import ListRow from "../lib/ui/ListRow.svelte";
   import ProgressBar from "../lib/ui/ProgressBar.svelte";
   import Screen from "../lib/ui/Screen.svelte";
@@ -21,6 +22,7 @@
   import Goal from "./Goal.svelte";
   import LogEntry from "./LogEntry.svelte";
   import Measurements from "./Measurements.svelte";
+  import Settings from "./Settings.svelte";
 
   let plan = $state.raw<ActivePlan | null>();
   let planFailed = $state(false);
@@ -56,61 +58,84 @@
 
   function weightTile() {
     const shown = tile("weight", "Weight");
-    if (!goal || !check || check.change === null) return shown;
-    const target = { cut: -1, gain: 1, maintain: 0 }[goal.kind] * (goal.weeklyRateKg ?? 0);
-    const note = `${formatValue("weight", check.change, { signDisplay: "exceptZero" })} a week`;
-    return { ...shown, note: target ? `${note}, target ${formatRate(target)}` : note };
+    if (!shown || typeof check?.change !== "number") return shown;
+    return { ...shown, note: `${formatValue("weight", check.change, { signDisplay: "exceptZero" })} a week` };
   }
 
   function tile(metric: Metric, label: string) {
     const points = entries?.[metric] ?? [];
     const last = points.at(-1);
-    if (!last) return { label, value: "–", note: "No entries yet" };
+    if (!last) return null;
     const recent = recentChange(points, Date.now());
     const change = recent && formatValue(metric, recent.change, { signDisplay: "exceptZero" });
     const note = recent?.change ? `${change} in a ${recent.period}` : `Same as a ${recent?.period} ago`;
     return {
       label,
       value: formatValue(metric, last.value),
-      note: recent ? note : `On ${formatDate(last.time)}`
+      note: recent ? note : formatDate(last.time)
     };
   }
 </script>
 
+{#snippet logButton()}
+  <Button icon="plus" onclick={() => nav.openFullScreen(LogEntry, {})}>Log weight</Button>
+{/snippet}
+
+{#snippet weightCard()}
+  <Card>
+    <h2 class="font-semibold">
+      <ListRow onclick={() => nav.open(Measurements, {})}>Weight</ListRow>
+    </h2>
+    <MeasurementChart metric="weight" entries={weights} range="quarter" />
+    {#if hasEntries && goal === null}
+      <ListRow onclick={openGoal}><span class="font-semibold">{goalText(goal)}</span></ListRow>
+    {/if}
+  </Card>
+{/snippet}
+
 <Screen title="Home">
+  {#snippet actions()}
+    <IconButton icon="settings" label="Settings" onclick={() => nav.open(Settings, {})} />
+  {/snippet}
   {#if planFailed}
     <LoadFailed what="plan" retry={loadPlan} />
   {:else if plan}
     <Card>
       <div>
-        <h2 class="text-xl font-bold wrap-break-word">
+        <p class="text-sm text-ink-muted wrap-break-word">
           {plan.title}{#if plan.workout}, week {plan.workout.week} of {plan.weeks}{/if}
-        </h2>
-        <p>{plan.workout ? `Today: ${plan.workout.name}` : "You finished this plan."}</p>
+        </p>
+        <h2 class="text-xl font-bold wrap-break-word">{plan.workout?.name ?? "Plan finished"}</h2>
       </div>
-      <ProgressBar label="Workouts done" value={plan.done} max={plan.total} />
-      <p class="text-sm text-ink-muted">{plan.done} of {plan.total} workouts done</p>
+      <div class="flex items-center gap-3">
+        <div class="flex-1"><ProgressBar label="Workouts done" value={plan.done} max={plan.total} /></div>
+        <span aria-hidden="true" class="text-sm text-ink-muted tabular-nums">{plan.done} / {plan.total}</span>
+      </div>
       {#if plan.workout}
-        <Button onclick={() => nav.openFullScreen(ActiveWorkout, {})}>
-          {plan.workout.sets.length ? "Continue" : "Start"} workout
+        <Button icon="play" onclick={() => nav.openFullScreen(ActiveWorkout, {})}>
+          {plan.workout.sets.length ? "Continue" : "Start"}
         </Button>
       {/if}
     </Card>
   {:else if plan === null}
     <Card>
       <h2 class="text-xl font-bold">No active plan</h2>
-      <p>Start a plan to see your next workout and your progress here.</p>
-      <Button secondary onclick={() => nav.select("plan")}>Go to Plan</Button>
+      <Button secondary icon="plan" onclick={() => nav.select("plan")}>Choose a plan</Button>
     </Card>
   {/if}
 
   {#if history.failed}
     <LoadFailed what="measurements" retry={history.load} />
   {/if}
+  {#if entries && !hasEntries && !history.failed}
+    {@render logButton()}
+    {@render weightCard()}
+  {/if}
   {#if hasEntries}
     <div class="flex gap-4">
-      <StatTile {...weightTile()} />
-      <StatTile {...tile("waist", "Waist")} />
+      {#each [weightTile(), tile("waist", "Waist")] as shown}
+        {#if shown}<StatTile {...shown} />{/if}
+      {/each}
     </div>
     {#if currentGoal.failed}
       <LoadFailed what="goal" retry={currentGoal.load} />
@@ -128,20 +153,7 @@
         </ListRow>
       </Card>
     {/if}
-    <Card>
-      <h2 class="font-semibold">
-        <ListRow onclick={() => nav.open(Measurements, {})}>Weight, last 3 months</ListRow>
-      </h2>
-      <MeasurementChart metric="weight" entries={weights} range="quarter" />
-      {#if goal === null}
-        <ListRow onclick={openGoal}><span class="font-semibold">{goalText(goal)}</span></ListRow>
-      {/if}
-    </Card>
-  {:else if entries}
-    <Card>
-      <h2 class="text-xl font-bold">No measurements yet</h2>
-      <p>Log your weight today. After a few days you can see how it changes.</p>
-    </Card>
+    {@render weightCard()}
   {/if}
-  <Button onclick={() => nav.openFullScreen(LogEntry, {})}>Log weight</Button>
+  {#if hasEntries || !entries || history.failed}{@render logButton()}{/if}
 </Screen>

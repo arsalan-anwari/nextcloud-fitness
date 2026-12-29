@@ -66,9 +66,11 @@ export const targetFor = (timed: boolean) => (timed ? { from: 30, to: null } : {
 
 const HELD = ["farmer-carry", "hollow-body-hold", "plank", "side-plank", "wall-sit"];
 
-export function newItem({ id, type }: Exercise): DraftItem {
-  const timed = type !== "strength" || HELD.includes(id);
-  return { key: newKey(), exercise: id, sets: 3, timed, ...targetFor(timed), weight: null, rest: 90 };
+export const isTimed = ({ id, type }: Pick<Exercise, "id" | "type">) => type !== "strength" || HELD.includes(id);
+
+export function newItem(exercise: Exercise): DraftItem {
+  const timed = isTimed(exercise);
+  return { key: newKey(), exercise: exercise.id, sets: 3, timed, ...targetFor(timed), weight: null, rest: 90 };
 }
 
 export const copyDay = (day: DraftDay): DraftDay => ({

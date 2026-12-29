@@ -30,19 +30,18 @@
 
 <Screen title={filters.area ? `${filters.area} exercises` : "Exercises"} leave="back">
   <ExerciseFilters {filters} />
-  <p bind:this={status} role="status" tabindex="-1" class="text-ink-muted outline-none">
-    {count === 0 ? "No exercises match your search and filters." : `${count} ${count === 1 ? "exercise" : "exercises"}`}
+  <p bind:this={status} role="status" tabindex="-1" class={["text-ink-muted outline-none", count && "sr-only"]}>
+    {count === 0 ? "No exercises found" : `${count} ${count === 1 ? "exercise" : "exercises"}`}
   </p>
   {#if count === 0}
-    <p>Try another word, choose fewer filters, or start again with the full list.</p>
     <Button onclick={clear}>Clear filters</Button>
   {:else if filters.area}
     {#if found.primary.length}
-      <h2 class="text-lg font-bold">{filters.area} is the primary muscle</h2>
+      <h2 class="text-lg font-bold">Primary muscle</h2>
       {@render rows(found.primary)}
     {/if}
     {#if found.secondary.length}
-      <h2 class="text-lg font-bold">{filters.area} is a secondary muscle</h2>
+      <h2 class="text-lg font-bold">Secondary muscle</h2>
       {@render rows(found.secondary)}
     {/if}
   {:else}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDate, formatValue } from "../lib/format";
+  import { formatValue } from "../lib/format";
   import { history } from "../lib/history.svelte";
   import MeasurementField from "../lib/MeasurementField.svelte";
   import {
@@ -30,8 +30,9 @@
 
   const lastWeight = $derived(history.entries?.weight?.at(-1));
   const weight = $derived(typed.weight === undefined ? (lastWeight?.value ?? null) : typed.weight);
+  const typedOther = $derived(METRIC_NAMES.some((metric) => metric !== "weight" && typed[metric] != null));
   const toSave = $derived(
-    entriesToSave(typed, lastWeight?.value, weightChoice).filter(({ metric }) => !(metric in saved))
+    entriesToSave(typed, lastWeight?.value, typedOther ? weightChoice : null).filter(({ metric }) => !(metric in saved))
   );
 
   const updateNow = () => (now = toDateTimeInput(new Date()));
@@ -86,10 +87,11 @@
   </p>
 {/snippet}
 
-<Screen title="Log measurements" leave="close">
+<Screen title="Log" leave="close">
   <form onsubmit={save} oninput={() => (problem = "")} onfocusin={updateNow} class="flex flex-col gap-4">
     <DateTimeField
       label="Date and time"
+      hideLabel
       max={now}
       bind:value={() => chosenTime ?? now, (value) => (chosenTime = value)}
     />
@@ -97,24 +99,13 @@
       {#if saved.weight}
         {@render savedValue("weight")}
       {:else}
-        <MeasurementField metric="weight" step={0.1} bind:value={() => weight, setWeight} />
-        {#if lastWeight}
-          <p class="text-sm text-ink-muted">
-            Last: {formatValue("weight", lastWeight.value)} on {formatDate(lastWeight.time)}
-          </p>
-        {/if}
-        {#if weight !== null}
-          <Switch
-            label="Save this weight"
-            bind:checked={
-              () => toSave.some(({ metric }) => metric === "weight"), (checked) => (weightChoice = checked)
-            }
-          />
-        {/if}
+        <div class="-mb-3">
+          <MeasurementField metric="weight" step={0.1} bind:value={() => weight, setWeight} />
+        </div>
       {/if}
     </Card>
     <Card>
-      <Expandable label="More measurements">
+      <Expandable label="More">
         {#each METRIC_NAMES.filter((metric) => metric !== "weight") as metric (metric)}
           {#if saved[metric]}
             {@render savedValue(metric)}
@@ -128,7 +119,13 @@
         {/each}
       </Expandable>
     </Card>
-    <p id="to-save">
+    {#if lastWeight && typed.weight === undefined && typedOther && !saved.weight}
+      <Switch
+        label="Also save weight {formatValue('weight', lastWeight.value)}"
+        bind:checked={() => weightChoice ?? false, (checked) => (weightChoice = checked)}
+      />
+    {/if}
+    <p id="to-save" class="sr-only">
       {#if toSave.length > 0}
         To save: {toSave
           .map(({ metric, value }) => `${METRICS[metric].label} ${formatValue(metric, value)}`)
@@ -138,6 +135,6 @@
       {/if}
     </p>
     <p role="alert" class="font-semibold empty:hidden">{problem}</p>
-    <Button type="submit" disabled={saving} aria-describedby="to-save">Save</Button>
+    <Button type="submit" icon="check" disabled={saving} aria-describedby="to-save">Save</Button>
   </form>
 </Screen>

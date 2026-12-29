@@ -137,9 +137,6 @@ export function reachTime({ kind, targetKg, weeklyRateKg }: Omit<Goal, "startedA
   return left > 0 ? now + (left / weeklyRateKg) * 7 * DAY : null;
 }
 
-export const formatRate = (kg: number) =>
-  formatValue("weight", kg, { maximumFractionDigits: 2, signDisplay: "exceptZero" });
-
 /** A short text for a row that opens the goal screen, such as "Goal: cut to 78 kg" */
 export function goalText(goal: Goal | null) {
   if (!goal) return "Set a goal";
@@ -150,22 +147,22 @@ export function verdictText(goal: Goal, verdict: Verdict, weights: Point[], now:
   const doing = goal.kind === "cut" ? "Losing" : "Gaining";
   const [up, down] = goal.kind === "cut" ? ["up", "down"] : ["down", "up"];
   const band = goal.targetKg * BAND;
-  const range = `Your range is ${formatValue("weight", goal.targetKg - band)} to ${formatValue("weight", goal.targetKg + band)}.`;
+  const range = `Range ${formatValue("weight", goal.targetKg - band)} to ${formatValue("weight", goal.targetKg + band)}`;
   const reach = reachTime(goal, weights, now);
   const texts: Record<Verdict, { title: string; detail?: string }> = {
     "on-track": {
       title: "On track",
-      detail: reach ? `Around ${formatDate(reach)} at your target rate.` : range
+      detail: reach ? `Around ${formatDate(reach)}` : range
     },
-    "too-fast": { title: `${doing} faster than your target rate` },
-    "too-slow": { title: `${doing} slower than your target rate` },
-    "wrong-way": { title: `Your weight is going ${up}, not ${down}` },
+    "too-fast": { title: `${doing} faster than planned` },
+    "too-slow": { title: `${doing} slower than planned` },
+    "wrong-way": { title: `Weight is going ${up}, not ${down}` },
     above: { title: "Above your range", detail: range },
     below: { title: "Below your range", detail: range },
-    reached: { title: "Target reached", detail: "You can set a new goal, for example to maintain this weight." },
+    reached: { title: "Target reached" },
     "not-enough": {
-      title: "Not enough data yet",
-      detail: `This needs your weight on ${MIN_WEIGH_DAYS} or more days, spread over 3 weeks, and one from the last ${MAX_AGE_DAYS} days.`
+      title: "Not enough weights yet",
+      detail: "Keep logging your weight for 3 weeks"
     }
   };
   return texts[verdict];

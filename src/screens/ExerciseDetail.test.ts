@@ -6,7 +6,7 @@ import ExerciseDetail from "./ExerciseDetail.svelte";
 const show = (id: string) => render(ExerciseDetail, { props: { id } }).body;
 
 test("an unknown exercise shows a message", () => {
-  expect(show("made-up-by-a-plan")).toContain("no details for this exercise");
+  expect(show("made-up-by-a-plan")).toContain("No details for this exercise");
 });
 
 test("description, steps and mistakes only show when present", () => {
@@ -32,5 +32,5 @@ test("an exercise from a plan shows its steps without a drawing", () => {
   };
   const { body } = render(ExerciseDetail, { props: { id: "my-row", planExercise } });
   expect(body).toMatch(/My row[^]*Towel[^]*Pull/);
-  expect(body).not.toMatch(/exercise-drawings|Difficulty/);
+  expect(body).not.toMatch(/exercise-drawings|·/);
 });

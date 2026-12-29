@@ -44,6 +44,18 @@ In the browser and on the desktop it is only a countdown.
 
 `scripts/rest-sound.py` generates the sound.
 
+## Licences
+
+`npm run build` ends with `scripts/licenses.mjs`, which writes `dist/licenses.json` for the
+credits screen. It combines the npm packages that Vite bundled with the crates that
+`cargo metadata` finds for the Android build, so it needs `cargo` but compiles nothing. The
+file does not exist with `npm run dev`. Where a library offers Apache-2.0, one copy of that text
+is enough. The build stops on an Android library the script does not know.
+
+Everything else is credited by hand in `src/screens/Credits.svelte`, with its text in
+`public/licenses`. The drawings are CC BY-SA 4.0, so the app may not ship without that credit.
+Most icons in `Icon.svelte` come from [Lucide](https://lucide.dev); take new ones from there.
+
 ## Sync
 
 Each device writes only to its own folder and reads all of them, so two devices never
@@ -141,5 +153,7 @@ A logged set keeps the exercise that was done and `item`, its index in the day's
 from 0. So the same exercise can come twice in one day, and a swap keeps its place.
 `workout_change` holds the skip and the swap per index for that one workout; the plan does
 not change. A swapped exercise takes the sets, reps and rest of the plan but not its weight.
+It counts reps or seconds like the last time it was logged, otherwise `isTimed` in
+`src/lib/plans/draft.ts` decides.
 
 The screen stays on through the Screen Wake Lock API, which the Android web view supports.

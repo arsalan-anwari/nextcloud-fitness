@@ -26,9 +26,9 @@
 
 <Screen {title} leave="back">
   <ExerciseFilters {filters} />
-  <p bind:this={status} role="status" tabindex="-1" class="text-ink-muted outline-none">
+  <p bind:this={status} role="status" tabindex="-1" class={["text-ink-muted outline-none", found.length && "sr-only"]}>
     {found.length === 0
-      ? "No exercises match your search and filters."
+      ? "No exercises found"
       : `${found.length} ${found.length === 1 ? "exercise" : "exercises"}`}
   </p>
   {#if found.length === 0}

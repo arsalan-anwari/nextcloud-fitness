@@ -51,5 +51,5 @@
   <NumberField label="Weight (kg)" bind:value={item.weight} max={1000} step={2.5} decimals={2} placeholder="None" />
   <NumberField label="Rest (seconds)" bind:value={item.rest} max={900} step={15} decimals={0} required />
   <Button type="submit">Done</Button>
-  <Button secondary onclick={onremove}>Remove exercise</Button>
+  <Button secondary icon="delete" onclick={onremove}>Remove</Button>
 </form>
