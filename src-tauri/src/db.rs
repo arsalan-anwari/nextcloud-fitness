@@ -72,6 +72,19 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
 ",
     "
+    CREATE TABLE goal (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        target_kg REAL NOT NULL,
+        weekly_rate_kg REAL,
+        started_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL
+    ) STRICT;
+",
+    "
     ALTER TABLE logged_set ADD COLUMN item INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE workout_change (
         round_id TEXT NOT NULL,
@@ -144,6 +157,31 @@ mod tests {
             })
             .unwrap();
         assert_eq!(row, ("a".into(), "phone".into()));
+    }
+
+    #[test]
+    fn an_existing_database_gets_the_goal_table_and_keeps_its_data() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &MIGRATIONS[..2]).unwrap();
+        db.execute_batch(
+            "INSERT INTO measurement (id, metric, value, measured_at, device_id)
+             VALUES ('m', 'weight', 82.4, '2026-12-29T08:00:00Z', 'a');
+             INSERT INTO plan (id, body, device_id) VALUES ('p', '{}', 'a');",
+        )
+        .unwrap();
+        assert!(!db.table_exists(None, "goal").unwrap());
+
+        migrate(&mut db, MIGRATIONS).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len() as u32);
+        assert!(db.table_exists(None, "goal").unwrap());
+        let kept: (f64, u32) = db
+            .query_row(
+                "SELECT value, (SELECT count(*) FROM plan) FROM measurement",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, (82.4, 1));
     }
 
     #[test]

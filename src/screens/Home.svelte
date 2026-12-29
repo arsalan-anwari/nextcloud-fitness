@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { recentChange } from "../lib/chart";
+  import { currentGoal } from "../lib/currentGoal.svelte";
   import { formatDate, formatValue } from "../lib/format";
+  import { formatRate, goalText, judge, verdictText } from "../lib/goal";
   import { history } from "../lib/history.svelte";
   import LoadFailed from "../lib/LoadFailed.svelte";
   import MeasurementChart from "../lib/MeasurementChart.svelte";
@@ -9,12 +11,14 @@
   import { nav } from "../lib/navigation/nav.svelte";
   import Button from "../lib/ui/Button.svelte";
   import Card from "../lib/ui/Card.svelte";
+  import Icon from "../lib/ui/Icon.svelte";
   import ListRow from "../lib/ui/ListRow.svelte";
   import ProgressBar from "../lib/ui/ProgressBar.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import StatTile from "../lib/ui/StatTile.svelte";
   import { getActivePlan, type ActivePlan } from "../lib/workouts";
   import ActiveWorkout from "./ActiveWorkout.svelte";
+  import Goal from "./Goal.svelte";
   import LogEntry from "./LogEntry.svelte";
   import Measurements from "./Measurements.svelte";
 
@@ -24,7 +28,15 @@
   const entries = $derived(history.entries);
   const hasEntries = $derived(entries !== null && Object.keys(entries).length > 0);
 
-  onMount(history.load);
+  const goal = $derived(currentGoal.value);
+  const weights = $derived(entries?.weight ?? []);
+  const check = $derived(goal && judge(goal, weights, Date.now()));
+  const verdict = $derived(goal && check && verdictText(goal, check.verdict, weights, Date.now()));
+
+  onMount(() => {
+    history.load();
+    currentGoal.load();
+  });
 
   $effect(() => {
     if (nav.stack.length === 0) loadPlan();
@@ -38,6 +50,16 @@
       console.error(error);
       planFailed = true;
     }
+  }
+
+  const openGoal = () => nav.open(Goal, {});
+
+  function weightTile() {
+    const shown = tile("weight", "Weight");
+    if (!goal || !check || check.change === null) return shown;
+    const target = { cut: -1, gain: 1, maintain: 0 }[goal.kind] * (goal.weeklyRateKg ?? 0);
+    const note = `${formatValue("weight", check.change, { signDisplay: "exceptZero" })} a week`;
+    return { ...shown, note: target ? `${note}, target ${formatRate(target)}` : note };
   }
 
   function tile(metric: Metric, label: string) {
@@ -87,14 +109,33 @@
   {/if}
   {#if hasEntries}
     <div class="flex gap-4">
-      <StatTile {...tile("weight", "Weight")} />
+      <StatTile {...weightTile()} />
       <StatTile {...tile("waist", "Waist")} />
     </div>
+    {#if currentGoal.failed}
+      <LoadFailed what="goal" retry={currentGoal.load} />
+    {:else if goal && check && verdict}
+      <Card>
+        <ListRow onclick={openGoal}>
+          <span class="flex flex-col gap-1">
+            <span class="text-ink-muted">{goalText(goal)}</span>
+            <span class="flex items-center gap-2 text-xl font-bold">
+              {#if check.verdict === "on-track" || check.verdict === "reached"}<Icon name="check" />{/if}
+              {verdict.title}
+            </span>
+            {#if verdict.detail}<span class="text-sm text-ink-muted">{verdict.detail}</span>{/if}
+          </span>
+        </ListRow>
+      </Card>
+    {/if}
     <Card>
       <h2 class="font-semibold">
         <ListRow onclick={() => nav.open(Measurements, {})}>Weight, last 3 months</ListRow>
       </h2>
-      <MeasurementChart metric="weight" entries={entries?.weight ?? []} range="quarter" />
+      <MeasurementChart metric="weight" entries={weights} range="quarter" />
+      {#if goal === null}
+        <ListRow onclick={openGoal}><span class="font-semibold">{goalText(goal)}</span></ListRow>
+      {/if}
     </Card>
   {:else if entries}
     <Card>

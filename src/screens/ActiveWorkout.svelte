@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { MUSCLE_AREAS } from "../lib/body/muscles";
   import ExerciseDrawing from "../lib/exercises/ExerciseDrawing.svelte";
   import { exercises } from "../lib/exercises/exercises";
+  import { Filters } from "../lib/exercises/filters.svelte";
   import LoadFailed from "../lib/LoadFailed.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
   import RestCard from "../lib/rest/RestCard.svelte";
@@ -15,7 +17,7 @@
   import Screen from "../lib/ui/Screen.svelte";
   import type { LoggedSet } from "../lib/workouts";
   import ExerciseDetail from "./ExerciseDetail.svelte";
-  import SwapExercise from "./SwapExercise.svelte";
+  import ExercisePicker from "./ExercisePicker.svelte";
 
   let session = $state.raw<Session>();
   let failed = $state(false);
@@ -51,6 +53,19 @@
   function go(session: Session, index: number) {
     session.go(index);
     top?.scrollIntoView();
+  }
+
+  function swap(session: Session, muscle = "") {
+    const filters = new Filters();
+    filters.area = MUSCLE_AREAS.get(muscle)?.[0] ?? "";
+    nav.open(ExercisePicker, {
+      title: "Swap exercise",
+      filters,
+      onpick(exercise) {
+        nav.back();
+        session.change(exercise.id, false);
+      }
+    });
   }
 
   function openFinish() {
@@ -225,11 +240,7 @@
         <Button secondary onclick={() => session?.skip()}>Skip exercise</Button>
         <Button
           secondary
-          onclick={() =>
-            nav.open(SwapExercise, {
-              muscle: (shipped ?? planExercise)?.primary_muscle,
-              onpick: (exercise: string) => session?.change(exercise, false)
-            })}
+          onclick={() => session && swap(session, (shipped ?? planExercise)?.primary_muscle)}
         >
           Swap exercise
         </Button>

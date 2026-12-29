@@ -74,6 +74,21 @@ own folder. When folders disagree about an entry, the latest change wins.
 Login uses Nextcloud Login Flow v2 in the system browser. The app password must be
 stored encrypted with a key from the Android Keystore, never in SQLite or a log.
 
+## Goal
+
+There is one goal, in the `goal` table and `src/lib/currentGoal.svelte.ts`. `judge` in
+`src/lib/goal.ts` compares it with the logged weights:
+
+- It averages the weights per day and fits a straight line through the last 28 days, from the
+  start day of the goal on. The slope is the weekly change.
+- It needs 4 days with a weight, at least 20 days between the first and the last, and one from
+  the last 10 days. With less, one odd day decides the outcome.
+- On track is within half the target rate, at most 0.25 kg a week. Maintain is within 2% of the
+  target weight.
+- The target is reached when the smoothed weight passes it, and stays reached within that 2%.
+
+Any screen opens the goal with `nav.open(Goal, {})`, and `goalText` gives the text for a row.
+
 ## Exercises
 
 The app supports a limited set, so each exercise has a drawing, instructions and a
@@ -89,7 +104,7 @@ A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.
 A still drawing uses the same image for both. An exercise that is not in the imported
 source needs its own drawing in the same style: 512 x 512, one white path each.
 
-`exercises.json` can also give an exercise a `description`, `steps` and `mistakes`. Any
+Every exercise in `exercises.json` has a `description`, 3 to 6 `steps` and `mistakes`. Any
 screen opens the detail screen with `nav.open(ExerciseDetail, { id })`; an id that is not
 in the list shows a short message.
 
@@ -111,6 +126,11 @@ not overwrite them.
 Starting a plan begins a new round, and the latest round is the active plan. The next
 workout is the first one not finished in that round, whatever the weekday. Finished
 workouts and sets belong to a round, so an earlier round never counts.
+
+The plan builder edits a draft (`src/lib/plans/draft.ts`) and saves the whole plan. It
+writes a repeating schedule out as separate weeks, and keeps the fields it does not show,
+such as notes and the plan's own exercises. The format needs a summary, level and licence
+that the builder does not ask for, so a new plan gets fixed values.
 
 ## Active workout
 
