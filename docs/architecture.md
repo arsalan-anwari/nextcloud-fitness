@@ -28,7 +28,8 @@ the app replaces `--accent` and `--on-accent` with it. Everywhere else the blue 
 `src/screens` wrapped in `Screen` from the UI kit. `nav.open(Component, props)` shows it
 on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar, and
 `nav.back()` closes it. The screens below stay mounted, so they keep their state but do
-not load their data again by themselves.
+not load their data again by themselves. Measurements are the exception: every screen
+reads the one copy in `src/lib/history.svelte.ts`, so call `history.load()` after a change.
 
 ## Rest timer
 
@@ -87,6 +88,10 @@ A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.
 `ExerciseDrawing.svelte` fades between them as CSS masks, so they take the theme colour.
 A still drawing uses the same image for both. An exercise that is not in the imported
 source needs its own drawing in the same style: 512 x 512, one white path each.
+
+`exercises.json` can also give an exercise a `description`, `steps` and `mistakes`. Any
+screen opens the detail screen with `nav.open(ExerciseDetail, { id })`; an id that is not
+in the list shows a short message.
 
 `src/lib/body` holds the body map. `muscles.ts` maps every muscle name in the list to
 areas on the drawing; a name that lights up nothing, such as Cardio, maps to an empty
