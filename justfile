@@ -89,12 +89,13 @@ validate:
             | [.schedule[].days[].items[]] as $items \
             | ([$items[].exercise] - $known | unique | map("unknown exercise \(.)")) \
             + [$items[] | select(.reps_max <= .reps and .reps_max or .seconds_max <= .seconds and .seconds_max) | "bad range for \(.exercise)"] \
+            + ([.exercises[]?.frames[]] - [.assets[]?.path] | unique | map("missing drawing \(.)")) \
             + [select($path != "data/plans/\(.id)/plan.json") | "id \(.id) does not match its folder"] \
             | if . == [] then "ok" else ("\($path): \(join(", "))\n" | halt_error) end' "$plan" >/dev/null || exit 1; \
     done
 
-# Generate data/catalog.json from the plans
-catalog: validate
+# Fill in the size and hash of every drawing, and generate data/catalog.json
+catalog: _assets validate
     jq -s '{schema: 1, plans: map({id, version, title, summary, level, weeks, days_per_week, path: "plans/\(.id)/plan.json"})}' data/plans/*/plan.json > data/catalog.json
 
 # Refresh the shipped exercise list from data/ and import its drawings
@@ -102,10 +103,19 @@ exercises:
     cp data/exercises.json src/lib/exercises/exercises.json
     scripts/import-drawings.sh
 
+# Report exercise videos that are gone or do not play in other apps
+videos:
+    node scripts/publish.mjs videos
+
 # Upload the plans and exercises to Hugging Face
 [confirm("Publish data/ to the public Hugging Face dataset? [y/N]")]
 publish: catalog
+    node scripts/publish.mjs compare
     hf upload arsalan-anwari/fitness-plans data . --repo-type dataset --include "*.json" --include "*.svg" --include "*.webp" --include "README.md"
+
+[private]
+_assets:
+    node scripts/publish.mjs assets
 
 [private]
 check-web:
