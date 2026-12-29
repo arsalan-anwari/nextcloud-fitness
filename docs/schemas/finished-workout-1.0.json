@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/finished-workout-1.0.json",
+  "title": "Finished workout",
+  "description": "A workout of a plan round that the person ended.",
+  "type": "object",
+  "properties": {
+    "round_id": {
+      "description": "The uuid of the plan round.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "week": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 52
+    },
+    "day": {
+      "description": "The workout of the week, not a weekday.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7
+    }
+  },
+  "required": ["round_id", "week", "day"]
+}

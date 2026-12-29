@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/workout-plan-1.0.json",
+  "title": "Workout plan",
+  "description": "A plan as the person has it, in the format of the published plans. The uuid in the header follows from the id.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "https://huggingface.co/datasets/arsalan-anwari/fitness-plans/resolve/main/schema/plan.schema.json"
+    }
+  ]
+}

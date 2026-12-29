@@ -5,6 +5,7 @@ mod measurements;
 pub mod mhealth;
 mod nextcloud;
 mod plan;
+mod records;
 mod sync;
 mod webdav;
 mod workouts;

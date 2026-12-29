@@ -7,13 +7,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{db, measurements};
+use crate::{db, goal, measurements, plan::tests::sample};
 
 const USERS: [&str; 2] = ["two words", "me@example.com"];
 const PASSWORD: &str = "hunter2-app-password";
@@ -154,8 +154,8 @@ struct Server {
     user: User,
     files: Arc<Mutex<Files>>,
     interfere: Arc<Mutex<Interfere>>,
-    /// The real one repeats the ETag of a file within a second
-    pause: Duration,
+    /// It repeats the ETag of a file within a second
+    is_real: bool,
 }
 
 impl Server {
@@ -172,7 +172,7 @@ impl Server {
             },
             files: Arc::default(),
             interfere: Arc::new(Mutex::new(Box::new(|_, _| None))),
-            pause: Duration::ZERO,
+            is_real: false,
         }
     }
 
@@ -181,7 +181,7 @@ impl Server {
         let tokens = std::env::var("SYNC_TEST_TOKENS").expect("run just test-sync");
         let token = tokens.split(' ').nth(user).unwrap();
         let mut server = Self::new("http://127.0.0.1:8089/", USERS[user], token);
-        server.pause = Duration::from_millis(1100);
+        server.is_real = true;
         server.delete("");
         server
     }
@@ -201,6 +201,15 @@ impl Server {
 
     fn folder(&self) -> Folder<'_> {
         Folder::new(&self.agent, &self.credentials, &self.user)
+    }
+
+    fn next_second(&self) {
+        if self.is_real {
+            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+            thread::sleep(Duration::from_millis(
+                1020 - u64::from(now.unwrap().subsec_millis()),
+            ));
+        }
     }
 
     fn put(&self, path: &str, file: &[u8]) {
@@ -223,10 +232,19 @@ impl Server {
         folder.send("DELETE", &folder.url(path), &[], &[]).unwrap();
     }
 
-    fn entries(&self, path: &str) -> Vec<Entry> {
+    fn put_points(&self, path: &str, points: &[Value]) {
+        self.put(path, &serde_json::to_vec(points).unwrap());
+    }
+
+    fn points(&self, path: &str) -> Vec<Value> {
         let file = self.folder().read(path).unwrap().unwrap();
-        let entries = mhealth::read_file(&file).unwrap();
-        entries.into_iter().map(Result::unwrap).collect()
+        serde_json::from_slice(&file).unwrap()
+    }
+
+    fn entries(&self, path: &str) -> Vec<Entry> {
+        let points = self.points(path);
+        let entries = points.iter().map(mhealth::from_data_point);
+        entries.map(Result::unwrap).collect()
     }
 
     fn interfere(&self, interfere: impl FnMut(&str, &str) -> Option<u16> + Send + 'static) {
@@ -332,13 +350,14 @@ impl Phone {
         let mut copy = db::open(":memory:".as_ref()).unwrap();
         copy.execute("ATTACH ?1 AS backup", [file]).unwrap();
         let tx = copy.transaction().unwrap();
-        for table in [
+        let tables = [
             "device",
             "measurement",
             "sync_state",
             "sync_remote",
             "sync_upload",
-        ] {
+        ];
+        for table in KINDS.iter().map(|kind| kind.table).chain(tables) {
             tx.execute_batch(&format!(
                 "DELETE FROM {table}; INSERT INTO {table} SELECT * FROM backup.{table};"
             ))
@@ -351,21 +370,30 @@ impl Phone {
     }
 
     fn db(&self) -> MutexGuard<'_, Connection> {
-        self.db.lock().unwrap()
+        lock(&self.db)
     }
 
-    fn run(&self, server: &Server) -> (bool, Status) {
+    fn run(&self, server: &Server) -> (Changes, Status) {
         let account = || Ok((server.credentials.clone(), server.user.clone()));
+        let uploaded = self.uploaded();
         let changed = self.syncer.run(&self.db, account).unwrap();
-        thread::sleep(server.pause);
-        (changed, self.syncer.status(&self.db).unwrap())
+        let status = self.syncer.status(&self.db).unwrap();
+        if status.last_error.is_some() || self.uploaded() != uploaded {
+            server.next_second();
+        }
+        (changed, status)
+    }
+
+    fn uploaded(&self) -> Option<String> {
+        let query = "SELECT group_concat(id || changed_at || path) FROM sync_upload";
+        self.db().query_row(query, [], |row| row.get(0)).unwrap()
     }
 
     fn sync(&self, server: &Server) -> bool {
         let (changed, status) = self.run(server);
         assert_eq!((status.last_error, status.skipped), (None, 0));
         assert!(status.last_success.is_some() && !status.running);
-        changed
+        !changed.is_empty()
     }
 
     fn id(&self) -> String {
@@ -403,6 +431,122 @@ impl Phone {
 
     fn row(&self, id: &str) -> Entry {
         self.rows().into_iter().find(|row| row.id == id).unwrap()
+    }
+
+    fn save_plan(&self, id: &str, title: &str) {
+        let mut plan = sample();
+        plan["id"] = id.into();
+        plan["title"] = title.into();
+        self.save(plan);
+    }
+
+    fn save(&self, plan: Value) {
+        thread::sleep(Duration::from_millis(3));
+        workouts::save(&self.db(), serde_json::from_value(plan).unwrap()).unwrap();
+    }
+
+    fn start(&self, plan: &str) {
+        thread::sleep(Duration::from_millis(3));
+        workouts::start(&self.db(), plan).unwrap();
+    }
+
+    /// The workout as the screen gets it
+    fn active(&self) -> Value {
+        serde_json::to_value(workouts::active(&self.db()).unwrap()).unwrap()
+    }
+
+    fn place(&self) -> Value {
+        let active = self.active();
+        let workout = &active["workout"];
+        json!({ "roundId": active["roundId"], "week": workout["week"], "day": workout["day"] })
+    }
+
+    fn log(&self, place: &Value, reps: u32) -> String {
+        thread::sleep(Duration::from_millis(3));
+        let mut set = place.clone();
+        set["item"] = 0.into();
+        set["exercise"] = "squat".into();
+        set["reps"] = reps.into();
+        set["weightKg"] = json!(60);
+        set["doneAt"] = time("2026-12-29").into();
+        workouts::log(&self.db(), serde_json::from_value(set).unwrap()).unwrap()
+    }
+
+    fn change(&self, item: u32, exercise: &str, skipped: bool) {
+        thread::sleep(Duration::from_millis(3));
+        let mut change = self.place();
+        change["item"] = item.into();
+        change["exercise"] = exercise.into();
+        change["skipped"] = skipped.into();
+        workouts::save_change(&self.db(), serde_json::from_value(change).unwrap()).unwrap();
+    }
+
+    fn finish(&self) {
+        thread::sleep(Duration::from_millis(3));
+        let place = self.place();
+        let number = |name: &str| place[name].as_u64().unwrap() as u32;
+        let round = place["roundId"].as_str().unwrap();
+        workouts::finish(&self.db(), round, number("week"), number("day")).unwrap();
+    }
+
+    fn set_exercise(&self, reps: u32) {
+        thread::sleep(Duration::from_millis(3));
+        let own = workouts::Settings {
+            reps: Some(reps),
+            weight_kg: Some(65.0),
+            rest_seconds: None,
+        };
+        workouts::save_settings(&self.db(), "squat", own).unwrap();
+    }
+
+    fn set_goal(&self, target: f64) {
+        thread::sleep(Duration::from_millis(3));
+        let goal = json!({ "kind": "cut", "targetKg": target, "weeklyRateKg": 0.5,
+                           "startedAt": time("2026-12-01") });
+        goal::save(&self.db(), serde_json::from_value(goal).unwrap()).unwrap();
+    }
+
+    fn goal(&self) -> Value {
+        serde_json::to_value(goal::get(&self.db()).unwrap()).unwrap()
+    }
+
+    fn reps(&self) -> Vec<u64> {
+        let active = self.active();
+        let sets = active["workout"]["sets"].as_array().unwrap().iter();
+        sets.map(|set| set["reps"].as_u64().unwrap()).collect()
+    }
+
+    fn plans(&self) -> Vec<Value> {
+        let plans = workouts::list(&self.db()).unwrap();
+        let plans = plans.iter().map(|plan| serde_json::to_value(plan).unwrap());
+        plans.collect()
+    }
+
+    /// Every row that is synced, also the deleted ones, after loading every screen
+    fn everything(&self) -> Vec<Value> {
+        for plan in self.plans() {
+            workouts::get(&self.db(), plan["id"].as_str().unwrap()).unwrap();
+        }
+        self.active();
+        self.goal();
+        measurements::list(&self.db()).unwrap();
+        let mut all: Vec<_> = self
+            .rows()
+            .iter()
+            .map(|row| to_data_point(row).unwrap())
+            .collect();
+        let db = self.db();
+        for kind in &KINDS {
+            let mut query = db
+                .prepare(&format!("SELECT * FROM {}", kind.table))
+                .unwrap();
+            let rows = query
+                .query_map([], |row| Ok(kind.read_row(row).unwrap()))
+                .unwrap();
+            all.extend(rows.map(|row| kind.to_data_point(row.unwrap())));
+        }
+        all.sort_by_key(|point| point["header"]["uuid"].to_string());
+        all
     }
 
     fn values(&self) -> Vec<f64> {
@@ -463,6 +607,279 @@ scenarios! {
     a_restored_backup_does_not_overwrite_newer_data
     what_disappears_from_the_server_is_uploaded_again
     entries_in_the_folder_of_another_device_count
+    a_workout_continues_on_another_phone
+    the_plan_trained_with_last_is_active_everywhere
+    the_same_set_on_two_phones_is_kept_twice
+    training_brings_a_deleted_plan_back
+    the_latest_version_of_a_plan_wins_as_a_whole
+    changes_settings_and_goals_follow_the_latest_change
+    a_reinstall_during_a_workout_continues_it
+    an_interrupted_workout_upload_leaves_the_old_file
+    files_of_a_newer_version_are_left_alone
+}
+
+/// Until both phones have what the other one has
+fn sync_all(server: &Server, phones: &[&Phone]) {
+    for phone in phones.iter().chain(phones) {
+        phone.sync(server);
+    }
+    for phone in phones {
+        assert_eq!(phone.everything(), phones[0].everything());
+        assert_eq!(phone.active(), phones[0].active());
+        assert_eq!(phone.goal(), phones[0].goal());
+    }
+}
+
+fn a_workout_continues_on_another_phone(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.add(80.0, "2026-12-01");
+    a.set_goal(75.0);
+    a.save_plan("sample", "My plan");
+    a.start("sample");
+    a.log(&a.place(), 8);
+    a.finish();
+    a.finish();
+    a.log(&a.place(), 9);
+    a.change(0, "lunge", false);
+    a.set_exercise(6);
+    a.sync(server);
+
+    let (changed, status) = b.run(server);
+    assert_eq!((status.last_error, status.skipped), (None, 0));
+    assert_eq!(changed, Changes::from([MEASUREMENTS, WORKOUTS, GOAL]));
+    assert_eq!(b.everything(), a.everything());
+    assert_eq!(b.everything().len(), 10);
+    assert_eq!(b.active(), a.active());
+    assert_eq!((b.active()["done"].clone(), b.reps()), (json!(2), vec![9]));
+    assert_eq!(b.goal()["targetKg"], 75.0);
+    assert_eq!(b.plans()[0]["title"], "My plan");
+
+    b.log(&b.place(), 10);
+    b.sync(server);
+    assert_eq!(a.run(server).0, Changes::from([WORKOUTS]));
+    assert_eq!(a.reps(), [9, 10]);
+    b.finish();
+    sync_all(server, &[&b, &a]);
+    assert_eq!(a.active()["done"], 3);
+    assert!(!a.sync(server) && !b.sync(server));
+    assert_eq!(server.points(&a.file("plans/sample.json")).len(), 1);
+    assert_eq!(server.points(&a.file("settings/current.json")).len(), 2);
+}
+
+fn the_plan_trained_with_last_is_active_everywhere(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.save_plan("sample", "Of a");
+    a.start("sample");
+    b.save_plan("other", "Of b");
+    b.start("other");
+    b.log(&b.place(), 7);
+    a.log(&a.place(), 8);
+    let expected = a.active();
+    sync_all(server, &[&a, &b]);
+    assert_eq!(b.active()["title"], "Of a");
+    assert_eq!(b.active()["roundId"], expected["roundId"]);
+    assert_eq!(b.reps(), [8]);
+    let active: Vec<_> = b
+        .plans()
+        .iter()
+        .map(|plan| plan["active"].clone())
+        .collect();
+    assert_eq!(active.iter().filter(|active| **active == true).count(), 1);
+    let last = &b.active()["workout"]["items"][0]["last"];
+    assert_eq!(last["reps"], 7, "the sets of b still count as history");
+
+    b.start("other");
+    sync_all(server, &[&b, &a]);
+    assert_eq!(a.active()["title"], "Of b");
+    assert_eq!(a.reps(), [0; 0]);
+}
+
+fn the_same_set_on_two_phones_is_kept_twice(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    a.log(&a.place(), 8);
+    sync_all(server, &[&a, &b]);
+
+    a.log(&a.place(), 9);
+    let double = b.log(&b.place(), 10);
+    sync_all(server, &[&a, &b]);
+    assert_eq!(a.reps(), [8, 9, 10]);
+
+    workouts::undo(&a.db(), &double).unwrap();
+    a.finish();
+    b.finish();
+    sync_all(server, &[&a, &b]);
+    assert_eq!(b.active()["done"], 1, "finished on both counts once");
+    let undone = "SELECT count(*) FROM logged_set WHERE deleted";
+    let undone: u32 = b.db().query_row(undone, [], |row| row.get(0)).unwrap();
+    assert_eq!(undone, 1);
+}
+
+fn training_brings_a_deleted_plan_back(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    sync_all(server, &[&a, &b]);
+
+    let place = b.place();
+    workouts::delete(&a.db(), "sample").unwrap();
+    b.log(&place, 8);
+    sync_all(server, &[&a, &b]);
+    assert_eq!((a.plans().len(), a.reps()), (1, vec![8]));
+
+    b.log(&place, 9);
+    thread::sleep(Duration::from_millis(3));
+    workouts::delete(&a.db(), "sample").unwrap();
+    sync_all(server, &[&b, &a]);
+    assert_eq!((b.plans().len(), b.active()), (0, Value::Null));
+    let sets = "SELECT count(*) FROM logged_set WHERE NOT deleted";
+    let sets: u32 = b.db().query_row(sets, [], |row| row.get(0)).unwrap();
+    assert_eq!(sets, 2);
+
+    b.log(&place, 10);
+    sync_all(server, &[&b, &a]);
+    assert_eq!(a.reps(), [8, 9, 10], "the workout was still open on b");
+}
+
+fn the_latest_version_of_a_plan_wins_as_a_whole(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    a.log(&a.place(), 8);
+    a.finish();
+    a.log(&a.place(), 9);
+    sync_all(server, &[&a, &b]);
+
+    a.save_plan("sample", "Of a");
+    let mut shorter = sample();
+    shorter["title"] = "Of b".into();
+    shorter["weeks"] = 1.into();
+    shorter["schedule"] = json!([{ "days": [shorter["schedule"][0]["days"][0]] }]);
+    b.save(shorter);
+    sync_all(server, &[&b, &a]);
+    assert_eq!(
+        (a.plans().len(), a.active()["title"].clone()),
+        (1, json!("Of b"))
+    );
+    assert_eq!(
+        a.active()["workout"],
+        Value::Null,
+        "its only workout is finished"
+    );
+
+    a.save_plan("sample", "Long again");
+    sync_all(server, &[&a, &b]);
+    assert_eq!(b.reps(), [9], "the set of the removed day is still there");
+}
+
+fn changes_settings_and_goals_follow_the_latest_change(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.add(80.0, "2026-12-01");
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    sync_all(server, &[&a, &b]);
+
+    a.change(0, "lunge", false);
+    b.change(0, "squat", true);
+    b.change(1, "lunge", false);
+    b.set_exercise(5);
+    a.set_exercise(6);
+    b.set_goal(76.0);
+    a.set_goal(75.0);
+    sync_all(server, &[&a, &b]);
+    let items = b.active()["workout"]["items"].clone();
+    assert_eq!(
+        (&items[0]["skipped"], &items[0]["swappedFrom"]),
+        (&json!(true), &Value::Null)
+    );
+    assert_eq!(items[1]["target"]["exercise"], "lunge");
+    assert_eq!(items[0]["own"]["reps"], 6);
+    assert_eq!(b.goal()["targetKg"], 75.0);
+
+    thread::sleep(Duration::from_millis(3));
+    goal::delete(&b.db()).unwrap();
+    sync_all(server, &[&a, &b]);
+    assert_eq!(
+        a.goal(),
+        Value::Null,
+        "the older goal of b does not come back"
+    );
+}
+
+fn a_reinstall_during_a_workout_continues_it(server: &Server) {
+    let old = Phone::new();
+    old.save_plan("sample", "Plan");
+    old.start("sample");
+    old.log(&old.place(), 8);
+    old.sync(server);
+
+    let new = Phone::new();
+    new.sync(server);
+    assert_eq!(new.everything(), old.everything());
+    new.log(&new.place(), 9);
+    new.finish();
+    new.sync(server);
+    let newest = Phone::new();
+    newest.sync(server);
+    assert_eq!(newest.everything(), new.everything());
+    assert_eq!(newest.active()["done"], 1);
+    let last = &newest.active()["workout"]["items"][0];
+    assert_eq!(last["target"]["exercise"], "my-row");
+}
+
+fn an_interrupted_workout_upload_leaves_the_old_file(server: &Server) {
+    let cut = Arc::new(AtomicBool::new(false));
+    let proxy = proxy(server, cut.clone());
+    let (a, b) = (Phone::new(), Phone::new());
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    a.log(&a.place(), 8);
+    a.sync(&proxy);
+
+    a.log(&a.place(), 9);
+    a.save_plan("sample", "Edited");
+    cut.store(true, Ordering::Relaxed);
+    assert_eq!(a.run(&proxy).1.last_error, Some(Error::Offline));
+    b.sync(server);
+    assert_eq!(
+        (b.reps(), b.active()["title"].clone()),
+        (vec![8], json!("Plan"))
+    );
+
+    cut.store(false, Ordering::Relaxed);
+    a.sync(&proxy);
+    b.sync(server);
+    assert_eq!(b.everything(), a.everything());
+    assert_eq!(b.reps(), [8, 9]);
+}
+
+fn files_of_a_newer_version_are_left_alone(server: &Server) {
+    let (a, b) = (Phone::new(), Phone::new());
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    a.sync(server);
+    let month = a.active()["roundId"].as_str().map(|_| {
+        let query = "SELECT substr(created_at, 1, 7) FROM plan_round";
+        let month: String = a.db().query_row(query, [], |row| row.get(0)).unwrap();
+        a.file(&format!("workouts/{month}.json"))
+    });
+    let mixed = month.unwrap();
+    let mut points = server.points(&mixed);
+    points.push(points[0].clone());
+    points[1]["header"]["schema_id"]["version"] = "2.0".into();
+    let other = Uuid::new_v4().to_string();
+    let mixed = mixed.replace(&a.id(), &other);
+    server.put_points(&mixed, &points);
+    let unknown = format!("{other}/sleep/2026-12.json");
+    server.put_points(&unknown, &points);
+
+    for _ in 0..2 {
+        assert_eq!(b.run(server).1.skipped, 1);
+        assert_eq!(b.active()["title"], "Plan");
+    }
+    assert_eq!(server.points(&mixed), points);
+    assert_eq!(server.points(&unknown), points);
 }
 
 fn two_phones_end_up_the_same(server: &Server) {
@@ -546,7 +963,6 @@ fn an_interrupted_upload_leaves_the_old_file(server: &Server) {
         cut.store(true, Ordering::Relaxed);
         let (_, status) = phone.run(&proxy);
         assert_eq!(status.last_error, Some(Error::Offline));
-        thread::sleep(server.pause);
         match &before {
             None => assert!(server.folder().list(&path).unwrap().is_none()),
             Some(before) => assert_eq!(&server.entries(&path), before),
@@ -595,7 +1011,7 @@ fn proxy(server: &Server, cut: Arc<AtomicBool>) -> Server {
     let user = USERS.iter().position(|id| *id == server.user.id).unwrap();
     let password = password.split(' ').nth(user).unwrap_or(PASSWORD);
     let mut proxy = Server::new(address.as_str(), &server.user.id, password);
-    proxy.pause = server.pause;
+    proxy.is_real = server.is_real;
     proxy
 }
 
@@ -650,15 +1066,14 @@ fn broken_files_do_not_block_the_rest(server: &Server) {
 
     for changed in [true, false] {
         let (did_change, status) = phone.run(server);
-        assert_eq!(did_change, changed);
+        assert_eq!(!did_change.is_empty(), changed);
         assert_eq!((status.last_error, status.skipped), (None, 3));
         assert_eq!(phone.values(), [70.0, 72.0, 80.0]);
     }
 
     server.put(&own, b"[{\"header\"");
-    assert_eq!(phone.run(server).1.skipped, 4);
-    assert_eq!(server.entries(&own).len(), 1, "written again");
     assert_eq!(phone.run(server).1.skipped, 3);
+    assert_eq!(server.entries(&own).len(), 1, "written again");
 }
 
 fn a_reinstalled_app_gets_everything_back(server: &Server) {
@@ -859,9 +1274,7 @@ fn a_sync_without_changes_is_one_request() {
 #[test]
 #[ignore = "needs just test-sync"]
 fn how_long_five_years_take() {
-    let (mut server, phone) = (Server::nextcloud(0), five_years());
-    server.pause = Duration::ZERO;
-    let new = Phone::new();
+    let (server, phone, new) = (Server::nextcloud(0), five_years(), Phone::new());
     for (what, phone) in [
         ("first upload", &phone),
         ("after the upload", &phone),
@@ -929,7 +1342,7 @@ fn every_error_has_its_own_kind_and_loses_nothing() {
             let mut result = None;
             let requests = server.requests(|| result = Some(phone.run(&server)));
             let (changed, result) = result.unwrap();
-            assert!(!changed);
+            assert!(changed.is_empty());
             assert_eq!(result.last_error, Some(error), "{method} {status}");
             assert_eq!(result.last_success.is_some(), method == "MOVE");
             let text = format!("{result:?}{}", serde_json::to_string(&result).unwrap());
@@ -946,7 +1359,10 @@ fn every_error_has_its_own_kind_and_loses_nothing() {
     }
     let phone = Phone::new();
     let signed_out = || Err(nextcloud::Error::SignedOut);
-    assert_eq!(phone.syncer.run(&phone.db, signed_out), Some(false));
+    assert_eq!(
+        phone.syncer.run(&phone.db, signed_out),
+        Some(Changes::new())
+    );
     let status = phone.syncer.status(&phone.db).unwrap();
     assert_eq!(
         serde_json::to_value(status).unwrap(),
@@ -1101,6 +1517,19 @@ fn only_known_names_are_used() {
         ("", "..", false),
         ("", "", false),
         (id, "body-weight", true),
+        (id, "plans", true),
+        (id, "workouts", true),
+        (id, "settings", true),
+        (id, "sleep", false),
+        (&*format!("{id}/plans"), "starter-full-body.json", true),
+        (&*format!("{id}/plans"), &*format!("{id}.json"), true),
+        (&*format!("{id}/plans"), "..json", false),
+        (&*format!("{id}/plans"), "a%2Fb.json", false),
+        (&*format!("{id}/plans"), "sample", false),
+        (&*format!("{id}/settings"), "current.json", true),
+        (&*format!("{id}/settings"), "2026-12.json", false),
+        (&*format!("{id}/workouts"), "2026-12.json", true),
+        (&*format!("{id}/workouts"), "sample.json", false),
         (id, "body-weight%2F..", false),
         (id, "..", false),
         (&*format!("{id}/body-weight"), "2026-12.json", true),
@@ -1115,4 +1544,226 @@ fn only_known_names_are_used() {
     ] {
         assert_eq!(is_ours(folder, name), ours, "{folder} {name}");
     }
+}
+
+/// Calls visit with every order of the numbers below count
+fn orders(count: usize, chosen: &mut Vec<usize>, visit: &mut dyn FnMut(&[usize])) {
+    if chosen.len() == count {
+        visit(chosen);
+    }
+    for next in 0..count {
+        if !chosen.contains(&next) {
+            chosen.push(next);
+            orders(count, chosen, visit);
+            chosen.pop();
+        }
+    }
+}
+
+#[test]
+fn files_can_arrive_in_any_order_or_be_missing() {
+    let a = Phone::new();
+    a.add(80.0, "2026-12-01");
+    a.set_goal(75.0);
+    a.save_plan("sample", "Plan");
+    a.start("sample");
+    a.finish();
+    a.change(0, "lunge", true);
+    a.set_exercise(5);
+    let place = a.place();
+    workouts::delete(&a.db(), "sample").unwrap();
+    let deleted = a.everything();
+    // After the deletion, so the plan has to come back
+    a.log(&place, 8);
+    let set = a.everything();
+    let files = [
+        (&deleted, &["plan"][..]),
+        (&deleted, &["plan_round"]),
+        (&set, &["logged_set"]),
+        (&deleted, &["finished_workout", "workout_change"]),
+        (&deleted, &["exercise_settings", "goal"]),
+    ]
+    .map(|(points, tables)| {
+        let mut points = points.clone();
+        points.retain(|point| Kind::of(point).is_some_and(|kind| tables.contains(&kind.table)));
+        assert_eq!(points.len(), tables.len());
+        points
+    });
+
+    let expected = a.active();
+    orders(files.len(), &mut Vec::new(), &mut |order| {
+        let phone = Phone::new();
+        for file in order {
+            let mut db = phone.db();
+            let tx = db.transaction().unwrap();
+            for point in &files[*file] {
+                let parsed = Parsed::from_data_point(point).unwrap();
+                assert!(parsed.merge(&tx).unwrap().is_some());
+            }
+            workouts::restore_trained_plans(&tx).unwrap();
+            tx.commit().unwrap();
+            drop(db);
+            phone.everything();
+        }
+        assert_eq!(phone.active(), expected);
+        assert_eq!(phone.everything().len(), 7);
+    });
+}
+
+#[test]
+fn a_broken_file_is_read_once_until_it_changes() {
+    let (server, a, b) = (Server::small(), Phone::new(), Phone::new());
+    a.add(80.0, "2026-12-01");
+    a.sync(&server);
+    let other = Uuid::new_v4();
+    let path = format!("{other}/workouts/2026-12.json");
+    server.put(&path, b"[{");
+    assert_eq!(b.run(&server).1.skipped, 1);
+    let requests = server.requests(|| assert_eq!(b.run(&server).1.skipped, 1));
+    assert_eq!(requests, ["PROPFIND "]);
+
+    server.put(&path, b"[]");
+    b.sync(&server);
+    server.put(&path, b"[{");
+    assert_eq!(b.run(&server).1.skipped, 1);
+    server.delete(&other.to_string());
+    b.sync(&server);
+}
+
+#[test]
+fn a_panic_does_not_stop_later_syncs() {
+    let (server, phone) = (Server::small(), Phone::new());
+    phone.add(80.0, "2026-12-01");
+    let panics = || -> Result<_, nextcloud::Error> {
+        let _db = lock(&phone.db);
+        panic!("a test of a panic with the database locked")
+    };
+    assert_eq!(phone.syncer.run(&phone.db, panics), Some(Changes::new()));
+    let status = phone.syncer.status(&phone.db).unwrap();
+    assert_eq!(
+        (status.running, status.last_error),
+        (false, Some(Error::Storage))
+    );
+    assert!(phone.db.is_poisoned());
+    phone.sync(&server);
+}
+
+#[test]
+fn the_status_is_only_about_the_account_of_the_last_sync() {
+    let (first, second, phone) = (Server::small(), Server::small(), Phone::new());
+    first.put(&format!("{}/workouts/2026-12.json", Uuid::new_v4()), b"[{");
+    let (_, status) = phone.run(&first);
+    assert!(status.last_success.is_some() && status.skipped == 1);
+    first.interfere(|_, _| Some(500));
+    let (_, status) = phone.run(&first);
+    assert!(
+        status.last_success.is_some() && status.skipped == 1,
+        "the same account"
+    );
+
+    second.interfere(|_, _| Some(500));
+    let (_, status) = phone.run(&second);
+    assert_eq!((status.last_success, status.skipped), (None, 0));
+
+    first.interfere(|_, _| None);
+    let (_, status) = phone.run(&first);
+    assert!(status.last_success.is_some() && status.skipped == 1);
+    let no_account = || Err(nextcloud::Error::Storage);
+    phone.syncer.run(&phone.db, no_account).unwrap();
+    let status = phone.syncer.status(&phone.db).unwrap();
+    assert_eq!(status.last_error, Some(Error::Storage));
+    assert_eq!((status.last_success, status.skipped), (None, 0));
+}
+
+/// 300 workouts of 20 sets
+fn two_years() -> Phone {
+    let phone = Phone::new();
+    let mut plan = sample();
+    plan["weeks"] = 12.into();
+    plan["schedule"] = json!([{ "days": vec![plan["schedule"][0]["days"][0].clone(); 5] }]);
+    phone.save(plan);
+    phone
+        .db()
+        .execute_batch(
+            "WITH RECURSIVE n(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM n WHERE n < 5)
+             INSERT INTO plan_round (id, plan_id, created_at, changed_at, device_id)
+             SELECT format('%08x-0000-4000-8000-000000000001', n), 'sample',
+                    date('2025-01-01', (n * 120) || ' days') || 'T07:00:00.000Z',
+                    date('2025-01-01', (n * 120) || ' days') || 'T07:00:00.000Z', id FROM n, device;
+             WITH RECURSIVE n(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM n WHERE n < 299)
+             INSERT INTO finished_workout
+                 (id, round_id, week, day, created_at, changed_at, device_id)
+             SELECT format('%08x-0000-4000-8000-000000000002', n),
+                    format('%08x-0000-4000-8000-000000000001', n / 50),
+                    n % 50 / 5 + 1, n % 5 + 1,
+                    date('2025-01-01', (n * 12 / 5) || ' days') || 'T09:00:00.000Z',
+                    date('2025-01-01', (n * 12 / 5) || ' days') || 'T09:00:00.000Z', id FROM n, device;
+             WITH RECURSIVE s(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM s WHERE n < 19)
+             INSERT INTO logged_set (id, round_id, week, day, item, exercise, reps, weight_kg,
+                                     done_at, created_at, changed_at, device_id)
+             SELECT format('%s-0000-4000-8000-%012x', substr(f.id, 1, 8), n + 16), round_id, week,
+                    day, n / 4, 'squat', 8, 62.5, substr(created_at, 1, 11) || '09:00:00+01:00',
+                    created_at, changed_at, device_id FROM finished_workout f, s;",
+        )
+        .unwrap();
+    phone
+}
+
+#[test]
+fn two_years_of_workouts_are_a_file_a_month() {
+    let (server, phone, new) = (Server::small(), two_years(), Phone::new());
+    let first = server.requests(|| {
+        phone.sync(&server);
+    });
+    let count = |requests: &[String], method: &str| {
+        requests.iter().filter(|r| r.starts_with(method)).count()
+    };
+    assert_eq!(
+        (count(&first, "PUT"), count(&first, "GET")),
+        (24 + 1 + 2, 0),
+        "two make their folder first"
+    );
+    phone.sync(&server);
+    let restore = server.requests(|| {
+        new.sync(&server);
+    });
+    assert_eq!(restore.len(), 4 + 24 + 1);
+    assert_eq!(new.everything(), phone.everything());
+    assert_eq!(new.everything().len(), 1 + 6 + 300 + 6000);
+
+    // Like after the update to the version with migration 6
+    phone.db().execute("DELETE FROM sync_remote", []).unwrap();
+    let again = server.requests(|| {
+        phone.sync(&server);
+    });
+    assert_eq!((count(&again, "PUT"), count(&again, "GET")), (0, 25));
+
+    phone.log(&phone.place(), 8);
+    let one_set = server.requests(|| {
+        phone.sync(&server);
+    });
+    assert_eq!((count(&one_set, "PUT"), count(&one_set, "GET")), (1, 0));
+    assert_eq!(one_set.len(), 4, "{one_set:?}");
+}
+
+#[test]
+#[ignore = "needs just test-sync"]
+fn how_long_two_years_of_workouts_take() {
+    let (server, phone, new) = (Server::nextcloud(0), two_years(), Phone::new());
+    for (what, phone) in [
+        ("first upload", &phone),
+        ("after the upload", &phone),
+        ("without changes", &phone),
+        ("restore", &new),
+    ] {
+        let start = Instant::now();
+        phone.run(&server);
+        println!("{what}: {:?}", start.elapsed());
+    }
+    phone.log(&phone.place(), 8);
+    let start = Instant::now();
+    phone.run(&server);
+    println!("one more set: {:?}", start.elapsed());
+    new.sync(&server);
+    assert_eq!(new.everything(), phone.everything());
 }

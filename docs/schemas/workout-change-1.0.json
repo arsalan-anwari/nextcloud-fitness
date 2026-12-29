@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/workout-change-1.0.json",
+  "title": "Workout change",
+  "description": "An exercise that was skipped or swapped in one workout. The uuid in the header follows from the round, week, day and item.",
+  "type": "object",
+  "properties": {
+    "round_id": {
+      "description": "The uuid of the plan round.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "week": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 52
+    },
+    "day": {
+      "description": "The workout of the week, not a weekday.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7
+    },
+    "item": {
+      "description": "The place of the exercise in the workout, from 0.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    },
+    "exercise": {
+      "description": "The exercise that is done instead.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "skipped": {
+      "type": "boolean"
+    }
+  },
+  "required": ["round_id", "week", "day", "item", "skipped"]
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/weight-goal-1.0.json",
+  "title": "Weight goal",
+  "description": "The body weight a person wants to reach or keep.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": ["cut", "gain", "maintain"]
+    },
+    "target_kg": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 500
+    },
+    "weekly_rate_kg": {
+      "description": "How much to lose or gain in a week. Not for maintain.",
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 2
+    },
+    "started_at": {
+      "$ref": "https://w3id.org/ieee/ieee-1752-schema/date-time-1.0.json"
+    }
+  },
+  "required": ["kind", "target_kg", "started_at"],
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "maintain"
+        }
+      },
+      "not": {
+        "required": ["weekly_rate_kg"]
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "enum": ["cut", "gain"]
+        }
+      },
+      "required": ["weekly_rate_kg"]
+    }
+  ]
+}
