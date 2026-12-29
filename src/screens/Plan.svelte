@@ -6,7 +6,6 @@
   import Badge from "../lib/ui/Badge.svelte";
   import Button from "../lib/ui/Button.svelte";
   import Card from "../lib/ui/Card.svelte";
-  import Icon from "../lib/ui/Icon.svelte";
   import ListRow from "../lib/ui/ListRow.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import { listPlans, type PlanOverview } from "../lib/workouts";
@@ -37,7 +36,6 @@
 </script>
 
 <Screen title="Plan">
-  <h2 class="text-lg font-bold">My plans</h2>
   {#if failed}
     <p role="alert">Your plans could not be loaded.</p>
     <Button secondary onclick={load}>Try again</Button>
@@ -59,25 +57,16 @@
         {/each}
       </ul>
     {:else}
-      <Card>
-        <p class="font-semibold">You have no plans yet</p>
-        <p class="text-ink-muted">
-          Build one week with your days and exercises, copy it for the weeks after, and start.
-        </p>
-      </Card>
+      <p class="text-ink-muted">No plans yet</p>
     {/if}
-    <Button onclick={() => nav.openFullScreen(PlanBuilder, { onsaved: open })}>
-      <Icon name="plus" />
-      New plan
-    </Button>
+    <Button icon="plus" onclick={() => nav.openFullScreen(PlanBuilder, { onsaved: open })}>New plan</Button>
   {/if}
-  <h2 class="text-lg font-bold">Me</h2>
   <Card>
     <ListRow onclick={() => nav.open(Goal, {})}>
       <span class="font-semibold">{currentGoal.value === undefined ? "Goal" : goalText(currentGoal.value)}</span>
     </ListRow>
     <ListRow onclick={() => nav.open(Measurements, {})}>
-      <span class="font-semibold">Measurements and history</span>
+      <span class="font-semibold">Measurements</span>
     </ListRow>
   </Card>
 </Screen>

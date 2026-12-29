@@ -12,11 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Log your weight, waist, other body sizes and body fat, for now or an earlier moment.
 - Measurement history with a chart per measurement. Earlier entries can be changed or deleted.
 - Home shows your active plan, the change in your weight and waist, and your weight chart.
-- Explore: tap a muscle on the body or choose it from a list, search by name, and filter by
-  equipment, difficulty and type.
+- Explore: tap a muscle on the body, which fits on the screen without scrolling. The filter button
+  opens search and filters for muscle, equipment, difficulty and type.
 - A detail screen for every exercise with its animated drawing, muscles, equipment and difficulty.
-- Set a goal to cut, gain or maintain. Home shows whether your weight is on track for it, with your
-  weekly change next to your target rate.
+- Set a goal to cut, gain or maintain. Home shows whether your weight is on track for it, and your
+  weekly change.
 - Plan tab: open, start, edit, copy and delete your own plans. Starting a plan or deleting one asks
   first when it would stop the round you are doing.
 - Plan builder: make a plan of up to 52 weeks with your own days, sets, reps or seconds, weight and
@@ -27,3 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip an exercise or swap it for another one, for this workout only.
 - The screen stays on during a workout.
 - Rest timer that vibrates and plays a soft sound, also with the screen off.
+- Settings: turn the sound and vibration of the rest timer on or off.
+- One page with all credits and licences, readable offline.
+- Icons on the buttons you use most.
+
+### Changed
+- Much less text on every screen.
+- A swapped exercise counts reps or seconds by itself.
+- Home shows an empty weight chart until you log your first weight.

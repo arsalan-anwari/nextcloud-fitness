@@ -107,7 +107,7 @@
 <svelte:document onvisibilitychange={keepScreenOn} />
 
 {#snippet finishButton()}
-  <Button secondary onclick={openFinish}>Finish</Button>
+  <Button secondary icon="finish" class="px-4!" onclick={openFinish}>Finish</Button>
 {/snippet}
 
 <Screen
@@ -147,15 +147,12 @@
       </h2>
       <p class="text-ink-muted">{describeTarget(item.target, timed)}</p>
       {#if note}<p>{note}</p>{/if}
-      {#if item.swappedFrom}
-        <p class="text-ink-muted">Instead of {session.exerciseName(item.swappedFrom)}</p>
-      {/if}
     </div>
 
     {#if item.skipped}
       <Card>
-        <p class="font-semibold">You skipped this exercise.</p>
-        <Button secondary onclick={() => session?.change(id, false)}>Do it after all</Button>
+        <p class="font-semibold">Skipped</p>
+        <Button secondary icon="undo" onclick={() => session?.change(id, false)}>Undo skip</Button>
       </Card>
     {/if}
     {#if !item.skipped || session.rows[index].some((row) => row.setId)}
@@ -237,21 +234,26 @@
 
     <div class="flex flex-wrap gap-2 *:flex-1 *:whitespace-nowrap">
       {#if !item.skipped}
-        <Button secondary onclick={() => session?.skip()}>Skip exercise</Button>
+        <Button secondary icon="skip" class="px-3!" aria-label="Skip exercise" onclick={() => session?.skip()}>Skip</Button>
         <Button
           secondary
+          icon="swap"
+          class="px-3!"
+          aria-label="Swap exercise"
           onclick={() => session && swap(session, (shipped ?? planExercise)?.primary_muscle)}
         >
-          Swap exercise
+          Swap
         </Button>
-      {/if}
-      {#if item.swappedFrom && !item.skipped}
-        <Button secondary onclick={() => item.swappedFrom && session?.change(item.swappedFrom, false)}>
-          Undo swap
-        </Button>
-        <Button secondary onclick={() => session && (session.timed = !timed)}>
-          Count {timed ? "reps" : "seconds"}
-        </Button>
+        {#if item.swappedFrom}
+          <Button
+            secondary
+            icon="undo"
+            class="px-3!"
+            onclick={() => item.swappedFrom && session?.change(item.swappedFrom, false)}
+          >
+            Undo swap
+          </Button>
+        {/if}
       {/if}
     </div>
 
@@ -263,9 +265,12 @@
         onclick={() => session && go(session, index - 1)}
       />
       {#if isLast}
-        <Button class="flex-1" onclick={openFinish}>Finish workout</Button>
+        <Button icon="finish" class="flex-1" onclick={openFinish}>Finish</Button>
       {:else}
-        <Button class="flex-1" onclick={() => session && go(session, index + 1)}>Next exercise</Button>
+        <Button class="flex-1" aria-label="Next exercise" onclick={() => session && go(session, index + 1)}>
+          Next
+          <Icon name="next" />
+        </Button>
       {/if}
     </div>
 
@@ -281,7 +286,7 @@
       {/if}
       <p role="alert" class="font-semibold empty:hidden">{finishProblem}</p>
       <Button onclick={() => session && finish(session)}>
-        {session.open.length ? "Finish anyway" : "Finish workout"}
+        {session.open.length ? "Finish anyway" : "Finish"}
       </Button>
       <Button secondary onclick={() => (finishing = false)}>Keep training</Button>
     </Dialog>

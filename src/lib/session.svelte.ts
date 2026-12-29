@@ -1,4 +1,5 @@
 import { capitalize, exercises } from "./exercises/exercises";
+import { isTimed } from "./plans/draft";
 import { restTimer } from "./rest/timer.svelte";
 import { toRfc3339 } from "./ui/datetime";
 import { readNumber } from "./ui/number";
@@ -55,7 +56,6 @@ export class Session {
   /** In the order they were done */
   sets = $state.raw<LoggedSet[]>([]);
   rows = $state<Row[][]>([]);
-  #timed = $state<Record<number, boolean>>({});
   #changing = false;
   #ref;
   #planExercises;
@@ -91,15 +91,11 @@ export class Session {
 
   get timed() {
     const { target, swappedFrom } = this.item;
-    const planned = target.seconds !== undefined;
-    if (!swappedFrom) return planned;
+    if (!swappedFrom) return target.seconds !== undefined;
     const last = this.#lastSet(this.item);
-    return this.#timed[this.index] ?? (last ? last.seconds !== null : planned);
-  }
-
-  set timed(timed: boolean) {
-    this.#timed[this.index] = timed;
-    for (const row of this.rows[this.index]) row.count = null;
+    if (last) return last.seconds !== null;
+    const exercise = exercises.find(({ id }) => id === target.exercise);
+    return exercise ? isTimed(exercise) : target.seconds !== undefined;
   }
 
   /** What an open set starts with */
@@ -164,7 +160,6 @@ export class Session {
       const item = await changeItem({ ...this.#ref, item: index, exercise, skipped });
       this.items = this.items.with(index, item);
       if (swapped) {
-        delete this.#timed[index];
         for (const row of this.rows[index]) row.weight = row.count = null;
       }
       return true;
