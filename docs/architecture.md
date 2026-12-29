@@ -28,7 +28,21 @@ the app replaces `--accent` and `--on-accent` with it. Everywhere else the blue 
 `src/screens` wrapped in `Screen` from the UI kit. `nav.open(Component, props)` shows it
 on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar, and
 `nav.back()` closes it. The screens below stay mounted, so they keep their state but do
-not load their data again by themselves.
+not load their data again by themselves. Measurements are the exception: every screen
+reads the one copy in `src/lib/history.svelte.ts`, so call `history.load()` after a change.
+
+## Rest timer
+
+`restTimer` in `src/lib/rest` keeps the end time and the sound and vibration settings in
+`localStorage`, and counts down from the end time, so a restart changes nothing. Android
+suspends the web view, so the `rest-timer` plugin sets an exact alarm for the same time.
+Its receiver vibrates and posts a notification. The sound belongs to the notification
+channel, so the system plays it over the music. Without the notification permission the
+receiver plays it itself, which Android 17 and newer mute while the app is in the
+background. Silent mode and do not disturb turn off the sound but not the vibration.
+In the browser and on the desktop it is only a countdown.
+
+`scripts/rest-sound.py` generates the sound.
 
 ## Sync
 
