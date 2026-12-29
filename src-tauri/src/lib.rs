@@ -2,6 +2,7 @@ mod account;
 mod db;
 mod goal;
 mod measurements;
+pub mod mhealth;
 mod nextcloud;
 mod plan;
 mod workouts;

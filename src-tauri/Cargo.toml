@@ -20,7 +20,7 @@ base64 = "0.23"
 log = { version = "0.4", features = ["max_level_debug"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-nextcloud-login = { path = "plugins/nextcloud-login" }
 tauri-plugin-rest-timer = { path = "plugins/rest-timer" }
@@ -28,6 +28,9 @@ tauri-plugin-system-accent = { path = "plugins/system-accent" }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+boon = "0.6"
 
 [profile.release]
 codegen-units = 1
