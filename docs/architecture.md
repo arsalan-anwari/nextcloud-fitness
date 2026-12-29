@@ -67,6 +67,15 @@ fixed in the dataset without an app release.
 An exercise `id` never changes once published, because plans and logs refer to it.
 Videos are single YouTube links from several channels, played in the YouTube player.
 
+A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.svg`.
+`ExerciseDrawing.svelte` fades between them as CSS masks, so they take the theme colour.
+A still drawing uses the same image for both. An exercise that is not in the imported
+source needs its own drawing in the same style: 512 x 512, one white path each.
+
+`src/lib/body` holds the body map. `muscles.ts` maps every muscle name in the list to
+areas on the drawing; a name that lights up nothing, such as Cardio, maps to an empty
+list. A plan's own exercise can use a name that is not in the map.
+
 ## Plans
 
 The app reads `catalog.json`, then downloads a plan's `plan.json` and the files in its
