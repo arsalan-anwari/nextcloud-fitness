@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions used by the app window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:app:allow-exit"]
 }

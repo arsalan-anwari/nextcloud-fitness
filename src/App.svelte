@@ -1,28 +1,51 @@
 <script lang="ts">
-  import { fetchCatalog } from "./lib/plans/catalog";
-  import Button from "./lib/ui/Button.svelte";
+  import { tick } from "svelte";
+  import { listenForBackButton } from "./lib/navigation/back";
+  import { nav } from "./lib/navigation/nav.svelte";
+  import TabBar from "./lib/ui/TabBar.svelte";
+  import Explore from "./screens/Explore.svelte";
+  import Home from "./screens/Home.svelte";
+  import Plan from "./screens/Plan.svelte";
 
-  let status = $state("");
-  let busy = $state(false);
+  const roots = { explore: Explore, home: Home, plan: Plan };
+  const Root = $derived(roots[nav.tab]);
 
-  async function check() {
-    busy = true;
-    try {
-      const plans = await fetchCatalog();
-      status = `Found: ${plans.map((plan) => plan.title).join(", ") || "no plans"}`;
-    } catch {
-      status = "Could not reach the plan library.";
-    } finally {
-      busy = false;
-    }
+  listenForBackButton();
+
+  const shown = new WeakSet<object>();
+
+  function moveFocus(node: HTMLElement, screen: object) {
+    if (shown.has(screen)) return;
+    shown.add(screen);
+    const opener = document.activeElement as HTMLElement | null;
+    node.querySelector("h1")?.focus();
+    return async () => {
+      await tick();
+      if (document.activeElement === document.body) opener?.focus();
+    };
   }
 </script>
 
-<main
-  class="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+<div
+  class="flex h-dvh flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
 >
-  <h1 class="text-3xl font-bold">Nextcloud Fitness</h1>
-  <p class="text-ink-muted">Development build. The app itself is still being built.</p>
-  <Button onclick={check} disabled={busy}>Check plan library</Button>
-  <p role="status" class="min-h-6 text-ink-muted">{status}</p>
-</main>
+  <main class="min-h-0 flex-1">
+    {#key nav.tab}
+      <div hidden={nav.stack.length > 0} class="h-full overflow-y-auto">
+        <Root />
+      </div>
+      {#each nav.stack as screen, index (screen)}
+        <div
+          hidden={index < nav.stack.length - 1}
+          class="h-full overflow-y-auto"
+          {@attach (node) => moveFocus(node, screen)}
+        >
+          <screen.component {...screen.props} />
+        </div>
+      {/each}
+    {/key}
+  </main>
+  {#if nav.tabBarVisible}
+    <TabBar />
+  {/if}
+</div>
