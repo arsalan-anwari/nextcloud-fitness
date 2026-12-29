@@ -7,3 +7,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Project scaffold: Tauri 2, Svelte 5, Bits UI, and an APK built by GitHub Actions.
+- An animated drawing for each of the 132 exercises, available offline.
