@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings: turn the sound and vibration of the rest timer on or off.
 - One page with all credits and licences, readable offline.
 - Icons on the buttons you use most.
+- Settings: connect your Nextcloud account by signing in in your browser, and sign out again.
 
 ### Changed
 - Much less text on every screen.

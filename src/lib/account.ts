@@ -51,3 +51,24 @@ export const cancelLogin = () => invoke<void>("cancel_login");
  * still work on the server, so the user can remove it in the Nextcloud security settings.
  */
 export const signOut = () => invoke<boolean>("sign_out");
+
+export const ACCOUNT_ERRORS: Record<AccountError, string> = {
+  invalidAddress: "Enter an address like cloud.example.com",
+  notHttps: "The address must start with https://",
+  unreachable: "No answer from this server. Check the address and your connection",
+  certificate: "This server's certificate is not valid",
+  redirected: "This server uses another address. Enter that one",
+  notNextcloud: "This is not a Nextcloud server. Check the address",
+  otherOrigin: "This server is set up for another address. Enter that one or ask its administrator",
+  noBrowser: "No browser found. Install one and try again",
+  busy: "You are already signing in. Cancel that first",
+  expired: "That took too long. Try again",
+  cancelled: "Signing in was stopped. Try again",
+  signedOut: "The server refused the sign-in. Try again",
+  storage: "This phone could not read or save your account. Connect again"
+};
+
+export const errorText = (error: unknown) =>
+  ACCOUNT_ERRORS[error as AccountError] ?? "Something went wrong. Try again";
+
+export const shortServer = (server: string) => server.trim().replace(/^https:\/\//i, "").replace(/\/+$/, "");
