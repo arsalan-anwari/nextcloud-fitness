@@ -12,3 +12,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explore: tap a muscle on the body or choose it from a list, search by name, and filter by
   equipment, difficulty and type.
 - A detail screen for every exercise with its animated drawing, muscles, equipment and difficulty.
+- A short description, steps and common mistakes for all 132 exercises.
