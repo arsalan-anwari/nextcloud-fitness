@@ -49,7 +49,9 @@ GitHub Actions can build an APK too: `just apk` starts a test build and
 
 Plans and the exercise list live in the Hugging Face dataset. To work on them, download
 it into `data/`, then use `just validate` and `just catalog`. This needs
-[check-jsonschema](https://check-jsonschema.readthedocs.io) and `jq`.
+[check-jsonschema](https://check-jsonschema.readthedocs.io) and `jq`. `just videos` reports
+videos that no longer play. `just publish` refuses a changed plan without a higher version,
+and a published exercise that was removed or renamed.
 
 ```sh
 hf download arsalan-anwari/fitness-plans --repo-type dataset --local-dir data
