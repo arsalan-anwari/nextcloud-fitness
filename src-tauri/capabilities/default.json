@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Permissions used by the app window",
   "windows": ["main"],
-  "permissions": ["core:default", "core:app:allow-exit", "system-accent:allow-palette"]
+  "permissions": [
+    "core:default",
+    "core:app:allow-exit",
+    "rest-timer:allow-start",
+    "rest-timer:allow-stop",
+    "system-accent:allow-palette"
+  ]
 }

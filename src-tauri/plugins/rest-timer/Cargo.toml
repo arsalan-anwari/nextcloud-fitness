@@ -1,0 +1,14 @@
+[package]
+name = "tauri-plugin-rest-timer"
+version = "0.0.0"
+edition = "2024"
+description = "Rings on Android when a rest period is over"
+license = "Apache-2.0"
+publish = false
+links = "tauri-plugin-rest-timer"
+
+[build-dependencies]
+tauri-plugin = { version = "2.8", features = ["build"] }
+
+[dependencies]
+tauri = "2.13"
