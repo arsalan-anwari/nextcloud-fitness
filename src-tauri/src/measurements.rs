@@ -6,8 +6,8 @@ use tauri::State;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
-type Db<'a> = State<'a, Mutex<Connection>>;
+pub type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
+pub type Db<'a> = State<'a, Mutex<Connection>>;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +60,7 @@ fn check_value(metric: &str, value: f64) -> Result<()> {
     Ok(())
 }
 
-fn normalize_time(time: &str) -> Result<String> {
+pub fn normalize_time(time: &str) -> Result<String> {
     Ok(OffsetDateTime::parse(time, &Rfc3339)?.format(&Rfc3339)?)
 }
 
