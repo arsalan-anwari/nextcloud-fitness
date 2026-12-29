@@ -21,18 +21,28 @@ Everything is entered by hand. There is no sensor or Bluetooth support.
 
 ## Development
 
-Needs Node 24 and Rust.
+Needs Node 24, Rust and [just](https://just.systems). On Linux, Tauri also needs its
+[system libraries](https://v2.tauri.app/start/prerequisites/#linux); on NixOS the
+recipes fetch them.
 
 ```sh
-npm install
-npm run dev      # in the browser at http://localhost:1420
-npm run check
-npm test
+just setup
+just dev      # in the browser at http://localhost:1420
+just check
+just test
 ```
 
-APKs are built by GitHub Actions. To get a test build, run the `release` workflow
-by hand and download its `apk` artifact. How the pieces fit together is described
+Run `just` to see every recipe. APKs are built by GitHub Actions: `just apk` starts a
+test build and `just apk-download` fetches it. How the pieces fit together is described
 in [docs/architecture.md](docs/architecture.md).
+
+Plans and the exercise list live in the Hugging Face dataset. To work on them, download
+it into `data/`, then use `just validate` and `just catalog`. This needs
+[check-jsonschema](https://check-jsonschema.readthedocs.io) and `jq`.
+
+```sh
+hf download arsalan-anwari/fitness-plans --repo-type dataset --local-dir data
+```
 
 ## Releasing
 
