@@ -77,11 +77,12 @@ IEEE 1752.1 header, the successor of the deprecated Open mHealth header, with
 | --- | --- |
 | Weight | `omh:body-weight:3.0` |
 | Body fat | `omh:body-fat-percentage:2.0` |
-| Waist and other sizes | own schema, Open mHealth has none |
+| Waist and other sizes | `nextcloud-fitness:body-circumference:1.0`, Open mHealth has none |
 | Workout sets | own schema, Open mHealth has none for sets and reps |
 
 An edit or deletion of an entry made on another device goes into the editing device's
 own folder. When folders disagree about an entry, the latest change wins.
+[sync-format.md](sync-format.md) has the exact rule and the format for other apps.
 
 Login uses Nextcloud Login Flow v2 in the system browser. The app password must be
 stored encrypted with a key from the Android Keystore, never in SQLite or a log.
