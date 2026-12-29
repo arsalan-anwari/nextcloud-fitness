@@ -175,6 +175,57 @@ test("never shows the time or skipped files of the account before it", async () 
   expect([sync.text, sync.skipped]).toEqual(["Offline. Not synced yet", ""]);
 });
 
+test("asks before data of another account is uploaded", async () => {
+  let other: unknown = { server: "https://old/", userId: "me" };
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "other_account") return other;
+    return command === "sync_now" ? answer() : status;
+  });
+  const sync = new CurrentSync();
+  sync.follow("b");
+  sync.soon();
+  await vi.advanceTimersByTimeAsync(5000);
+  sync.sync();
+  await settle();
+  expect([syncs(), sync.other, sync.running]).toEqual([0, other, false]);
+  sync.accept();
+  await settle();
+  expect([syncs(), sync.other]).toEqual([1, null]);
+
+  sync.follow("c");
+  await settle();
+  sync.follow(null);
+  expect([syncs(), sync.other]).toEqual([1, null]);
+  other = null;
+  sync.follow("a");
+  await settle();
+  expect(syncs()).toBe(2);
+});
+
+test("an account that is gone during the question is never synced", async () => {
+  const slow = Promise.withResolvers<null>();
+  vi.mocked(invoke).mockImplementation((command) =>
+    command === "other_account" ? slow.promise : Promise.resolve(status)
+  );
+  const sync = new CurrentSync();
+  sync.follow("a");
+  sync.follow(null);
+  slow.resolve(null);
+  await settle();
+  expect([syncs(), sync.running]).toEqual([0, false]);
+});
+
+test("nothing is uploaded when the question itself fails", async () => {
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "other_account") throw "signedOut";
+    return status;
+  });
+  const sync = new CurrentSync();
+  sync.follow("a");
+  await settle();
+  expect([syncs(), sync.error]).toEqual([0, "signedOut"]);
+});
+
 test("a change just before signing out does not sync the next account twice", async () => {
   const sync = await finished({});
   sync.soon();
@@ -199,6 +250,7 @@ test("a refused password is not tried again until the user connects again", asyn
   expect(syncs()).toBe(1);
   sync.follow(null);
   sync.follow("a");
+  await settle();
   expect(syncs()).toBe(2);
 });
 

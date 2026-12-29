@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isTauri } from "@tauri-apps/api/core";
   import { onMount, tick, untrack } from "svelte";
+  import { shortServer } from "./lib/account";
   import { currentAccount } from "./lib/currentAccount.svelte";
   import { currentGoal } from "./lib/currentGoal.svelte";
   import { currentSync } from "./lib/currentSync.svelte";
@@ -9,6 +10,7 @@
   import { listenForBackButton } from "./lib/navigation/back";
   import { nav } from "./lib/navigation/nav.svelte";
   import { onGoalChanged, onMeasurementsChanged, onWorkoutsChanged } from "./lib/sync";
+  import ConfirmDialog from "./lib/ui/ConfirmDialog.svelte";
   import TabBar from "./lib/ui/TabBar.svelte";
   import Explore from "./screens/Explore.svelte";
   import Home from "./screens/Home.svelte";
@@ -63,6 +65,7 @@
   }
 </script>
 
+<svelte:window ononline={() => currentSync.soon()} />
 <svelte:document onvisibilitychange={showOrHide} />
 
 <div
@@ -88,3 +91,18 @@
     <TabBar />
   {/if}
 </div>
+
+<ConfirmDialog
+  title="Sync with this account?"
+  confirm="Sync"
+  cancel="Sign out"
+  onconfirm={currentSync.accept}
+  bind:open={() => currentSync.other !== null, (open) => void (!open && currentSync.other && currentAccount.signOut())}
+>
+  {#if currentSync.other}
+    <p class="wrap-anywhere">
+      This phone has data from {currentSync.other.userId} on {shortServer(currentSync.other.server)}. Syncing copies it to
+      the account you use now.
+    </p>
+  {/if}
+</ConfirmDialog>
