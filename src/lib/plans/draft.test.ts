@@ -127,6 +127,11 @@ test("a copied day or week is separate from the original", () => {
   expect(new Set(keys).size).toBe(keys.length);
 });
 
+test("a new exercise counts seconds when it is held or kept up", () => {
+  const timed = exercises.filter((exercise) => newItem(exercise).timed && exercise.type === "strength");
+  expect(timed.map(({ id }) => id).sort()).toEqual(["farmer-carry", "hollow-body-hold", "plank", "side-plank", "wall-sit"]);
+});
+
 test("move changes the order", () => {
   const list = ["a", "b", "c"];
   move(list, 2, 1);

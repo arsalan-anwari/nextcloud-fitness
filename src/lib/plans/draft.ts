@@ -64,8 +64,10 @@ export const newWeek = (): DraftWeek => ({ key: newKey(), days: [newDay()] });
 
 export const targetFor = (timed: boolean) => (timed ? { from: 30, to: null } : { from: 8, to: 12 });
 
+const HELD = ["farmer-carry", "hollow-body-hold", "plank", "side-plank", "wall-sit"];
+
 export function newItem({ id, type }: Exercise): DraftItem {
-  const timed = type !== "strength";
+  const timed = type !== "strength" || HELD.includes(id);
   return { key: newKey(), exercise: id, sets: 3, timed, ...targetFor(timed), weight: null, rest: 90 };
 }
 
