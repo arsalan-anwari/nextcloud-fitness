@@ -84,6 +84,36 @@ An edit or deletion of an entry made on another device goes into the editing dev
 own folder. When folders disagree about an entry, the latest change wins.
 [sync-format.md](sync-format.md) has the exact rule and the format for other apps.
 
+`src-tauri/src/sync.rs` decides what to read and write, `webdav.rs` makes the requests. Only
+measurements are synced so far. `sync_now` first reads every folder, also its own, and then
+uploads the months with changes:
+
+- **Reading.** Nextcloud changes the ETag of a folder with everything below it, so a sync
+  without changes is one request. `sync_remote` keeps the ETag and size of what was read
+  completely. A broken, too large or unreadable file is counted as skipped, its good entries
+  still count, and the next sync tries it again. Only names the app makes itself are used:
+  a device id, a known schema and a month.
+- **Merging.** The comparison and the write are one transaction, and the database is never
+  locked during a request, so a change made during a sync is safe.
+- **Uploading.** `sync_upload` keeps which version of an entry is in which file. An entry that
+  moved to another month stays in the old file until the new one is on the server.
+- **Overwriting.** A new file is a PUT with `If-None-Match`. For an existing file Nextcloud 35
+  writes a PUT in place, and an interrupted one leaves it empty with the same ETag. So the app
+  replaces files with the chunked upload API and an `If` header with the ETag. When the file is
+  another version, it is read first and then replaced.
+- **Another account, or a deleted `Fitness` folder.** ETags are forgotten. The local data stays,
+  the phone takes over all of it, also what other phones entered, and uploads it.
+- **A reinstalled app** has a new device id. It reads the old folder and never writes to it.
+
+An app may only write in its own folder. What it puts in the folder of another device is read,
+but that device drops it from the file at its next upload.
+
+When adding a schema to `FOLDERS` in `mhealth.rs`, empty `sync_remote` in a migration. Otherwise
+folders that were read before are skipped.
+
+`src/lib/sync.ts` has the functions and events for the screens. Nothing calls them yet.
+`just test-sync` runs the same tests against a real Nextcloud in Docker.
+
 ## Account
 
 `src-tauri/src/account.rs` signs in with Nextcloud Login Flow v2: it opens the system

@@ -2,7 +2,8 @@
 
 How the app stores body measurements as files, so other apps can read and write them.
 The code is in `src-tauri/src/mhealth.rs`. For the folders, see
-[Sync](architecture.md#sync).
+[Sync](architecture.md#sync). Write only in a folder of your own, named with a random UUID: a
+device drops what others put in its folder. A file may be at most 1 MiB.
 
 A file is a JSON array of data points. Each data point is an
 [IEEE 1752.1 data point](https://w3id.org/ieee/ieee-1752-schema/data-point-1.0.json): a

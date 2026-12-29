@@ -25,6 +25,29 @@ check: check-web check-rust
 [parallel]
 test: test-web test-rust
 
+# Test the sync against a real Nextcloud in Docker, which is removed afterwards
+test-sync: _dist
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export NEXTCLOUD_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | base64)"
+    export OC_PASS="$NEXTCLOUD_ADMIN_PASSWORD" NC_PASS="$NEXTCLOUD_ADMIN_PASSWORD"
+    docker run --detach --name fitness-sync-test --memory 1g --publish 127.0.0.1:8089:80 \
+        --env SQLITE_DATABASE=nextcloud --env NEXTCLOUD_ADMIN_USER=admin --env NEXTCLOUD_ADMIN_PASSWORD \
+        nextcloud:apache >/dev/null
+    trap 'docker rm --force --volumes fitness-sync-test >/dev/null' EXIT
+    occ() { docker exec --user www-data --env OC_PASS --env NC_PASS fitness-sync-test php occ "$@"; }
+    for _ in {1..90}; do
+        curl --silent http://127.0.0.1:8089/status.php | grep -q '"installed":true' && break
+        sleep 2
+    done
+    for user in "two words" me@example.com; do
+        occ user:add --password-from-env "$user" >/dev/null
+        token="$(occ user:auth-tokens:add --password-from-env "$user" | tail -n 1)"
+        SYNC_TEST_TOKENS="${SYNC_TEST_TOKENS:+$SYNC_TEST_TOKENS }$token"
+    done
+    export SYNC_TEST_TOKENS
+    {{ native }} 'cd src-tauri && cargo test --locked sync:: -- --ignored --test-threads 1 --nocapture'
+
 # Run everything CI runs
 ci: check test build
 

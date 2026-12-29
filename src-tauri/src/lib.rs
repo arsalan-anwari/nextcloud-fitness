@@ -5,6 +5,8 @@ mod measurements;
 pub mod mhealth;
 mod nextcloud;
 mod plan;
+mod sync;
+mod webdav;
 mod workouts;
 
 use std::sync::{Arc, Mutex};
@@ -23,10 +25,9 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             app.manage(Mutex::new(db::open(&dir.join("fitness.db"))?));
             let device = app.state::<Arc<dyn Device>>().inner().clone();
-            app.manage(account::Accounts::new(
-                nextcloud::agent(!cfg!(debug_assertions)),
-                device,
-            ));
+            let agent = nextcloud::agent(!cfg!(debug_assertions));
+            app.manage(account::Accounts::new(agent.clone(), device));
+            app.manage(sync::Syncer::new(agent));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -34,6 +35,8 @@ pub fn run() {
             account::start_login,
             account::cancel_login,
             account::sign_out,
+            sync::sync_now,
+            sync::sync_status,
             measurements::add_measurement,
             measurements::edit_measurement,
             measurements::delete_measurement,
