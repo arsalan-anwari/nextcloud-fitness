@@ -89,7 +89,7 @@ A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.
 A still drawing uses the same image for both. An exercise that is not in the imported
 source needs its own drawing in the same style: 512 x 512, one white path each.
 
-`exercises.json` can also give an exercise a `description`, `steps` and `mistakes`. Any
+Every exercise in `exercises.json` has a `description`, 3 to 6 `steps` and `mistakes`. Any
 screen opens the detail screen with `nav.open(ExerciseDetail, { id })`; an id that is not
 in the list shows a short message.
 
