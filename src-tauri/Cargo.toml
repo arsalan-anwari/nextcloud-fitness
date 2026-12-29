@@ -1,0 +1,25 @@
+[package]
+name = "nextcloud-fitness"
+version = "0.0.0"
+edition = "2024"
+description = "Fitness tracker for Android that syncs to your own Nextcloud"
+license = "Apache-2.0"
+repository = "https://github.com/arsalan-anwari/nextcloud-fitness"
+publish = false
+
+[lib]
+name = "nextcloud_fitness_lib"
+crate-type = ["cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+tauri = "2.13"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

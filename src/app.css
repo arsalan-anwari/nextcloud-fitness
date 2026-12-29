@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(oklch(0.52 0.16 250), oklch(0.76 0.12 250));
+  --on-accent: light-dark(white, oklch(0.2 0.04 250));
+  --surface: light-dark(
+    color-mix(in oklab, var(--accent) 4%, white),
+    color-mix(in oklab, var(--accent) 5%, oklch(0.17 0 0))
+  );
+  --surface-raised: light-dark(
+    color-mix(in oklab, var(--accent) 10%, white),
+    color-mix(in oklab, var(--accent) 10%, oklch(0.24 0 0))
+  );
+  --ink: light-dark(oklch(0.22 0.01 250), oklch(0.94 0.01 250));
+  --ink-muted: light-dark(oklch(0.46 0.02 250), oklch(0.74 0.02 250));
+}
+
+@theme inline {
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --radius-control: 1rem;
+}
+
+body {
+  background: var(--surface);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}

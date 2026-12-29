@@ -1,0 +1,60 @@
+# Architecture
+
+## Split
+
+| Part | Does |
+| --- | --- |
+| `src/` (Svelte 5) | Screens, charts, and the UI kit in `src/lib/ui` built on Bits UI |
+| `src-tauri/` (Rust) | SQLite, Nextcloud login and sync, plan downloads |
+| [fitness-plans](https://huggingface.co/datasets/arsalan-anwari/fitness-plans) | Published plans and their JSON Schema |
+
+The app works fully offline. SQLite is the source the screens read from. Only sync,
+the plan library and exercise videos use the network.
+
+The Android project in `src-tauri/gen` is generated in CI and not committed. Native
+code goes in a Tauri plugin, not in the generated project.
+
+## Theme
+
+Every colour derives from `--accent` in `src/app.css`, and light or dark follows the
+system. The accent will come from the Android system palette, with a fixed fallback.
+
+## Sync
+
+Each device writes only to its own folder and reads all of them, so two devices never
+write the same file.
+
+```
+Fitness/
+  <device-uuid>/
+    body-weight/2026-12.json
+    body-fat-percentage/2026-12.json
+    body-circumference/2026-12.json
+```
+
+A file holds one month of data points as a JSON array. Each data point has an
+IEEE 1752.1 header, the successor of the deprecated Open mHealth header, with
+`modality` set to `self-reported`.
+
+| Data | Schema |
+| --- | --- |
+| Weight | `omh:body-weight:3.0` |
+| Body fat | `omh:body-fat-percentage:2.0` |
+| Waist and other sizes | own schema, Open mHealth has none |
+| Workout sets | own schema, Open mHealth has none for sets and reps |
+
+An edit or deletion of an entry made on another device goes into the editing device's
+own folder. When folders disagree about an entry, the latest change wins.
+
+Login uses Nextcloud Login Flow v2 in the system browser. The app password must be
+stored encrypted with a key from the Android Keystore, never in SQLite or a log.
+
+## Plans
+
+The app reads `catalog.json`, then downloads a plan's `plan.json` and the files in its
+`assets` list. Downloaded files are untrusted: check them against the schema, check
+their size and hash, and never render a downloaded SVG as inline markup.
+
+A plan can define exercises the app does not ship, so new ones need no app release.
+The weights and reps a user sets are stored apart from the plan, so a plan update does
+not overwrite them.

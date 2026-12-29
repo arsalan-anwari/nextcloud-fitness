@@ -1,0 +1,128 @@
+# A v1.2.3 tag builds the signed apk and publishes it as a github release.
+# Running it by hand only builds the apk and keeps it as a workflow artifact.
+#
+# Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS.
+# Without them a manual run signs with a throwaway key and a tag stops.
+
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      NDK: 28.2.13676358
+      BUILD_TOOLS: 36.0.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package.json $version" >&2
+            exit 1
+          fi
+          echo "APK=nextcloud-fitness-$version.apk" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          # the default list asks for the 'tools' package, which google removed
+          packages: platform-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: apk-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: apk-
+
+      - name: Install the android ndk
+        run: |
+          sdkmanager --install "ndk;$NDK" "platforms;android-36" "build-tools;$BUILD_TOOLS"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK" >> "$GITHUB_ENV"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Build the apk
+        run: |
+          npx tauri android init --skip-targets-install
+          cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          npx tauri android build --apk --target aarch64
+
+      - name: Sign the apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          keystore="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "no ANDROID_KEYSTORE_BASE64 secret, refusing to release a throwaway-signed apk" >&2
+            exit 1
+          else
+            echo "::warning::no signing key, this apk cannot update an installed copy"
+            export STOREPASS=throwaway KEY_ALIAS=throwaway
+            keytool -genkeypair -keystore "$keystore" -keyalg RSA -keysize 2048 -validity 30 \
+              -alias "$KEY_ALIAS" -storepass:env STOREPASS -dname "CN=Test build"
+          fi
+
+          unsigned="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' -print -quit)"
+          tools="$ANDROID_SDK_ROOT/build-tools/$BUILD_TOOLS"
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:STOREPASS \
+            --ks-key-alias "$KEY_ALIAS" --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --print-certs "$APK"
+          "$tools/aapt2" dump badging "$APK" | head -5
+          ls -lh "$APK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ env.APK }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [checks, apk]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Create the release from the changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" 'index($0, "## " v) == 1 {found=1; next} found && /^## / {exit} found' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no entry for $version" >&2; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md ./*.apk
