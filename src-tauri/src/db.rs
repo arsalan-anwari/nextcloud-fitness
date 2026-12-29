@@ -4,7 +4,8 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 // Applied in order and tracked in user_version, so append new ones and never edit a released one.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE device (id TEXT NOT NULL) STRICT;
     CREATE TABLE measurement (
         id TEXT PRIMARY KEY,
@@ -16,7 +17,61 @@ const MIGRATIONS: &[&str] = &["
         deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
         device_id TEXT NOT NULL
     ) STRICT;
-"];
+",
+    "
+    CREATE TABLE plan (
+        id TEXT PRIMARY KEY,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE plan_round (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE exercise_settings (
+        exercise TEXT PRIMARY KEY,
+        reps INTEGER,
+        weight_kg REAL,
+        rest_seconds INTEGER,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE logged_set (
+        id TEXT PRIMARY KEY,
+        round_id TEXT NOT NULL,
+        week INTEGER NOT NULL,
+        day INTEGER NOT NULL,
+        exercise TEXT NOT NULL,
+        reps INTEGER,
+        seconds INTEGER,
+        weight_kg REAL,
+        done_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE finished_workout (
+        id TEXT PRIMARY KEY,
+        round_id TEXT NOT NULL,
+        week INTEGER NOT NULL,
+        day INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL
+    ) STRICT;
+",
+];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
     let mut db = Connection::open(path)?;
