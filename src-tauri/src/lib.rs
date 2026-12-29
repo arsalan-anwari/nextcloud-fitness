@@ -11,14 +11,40 @@ mod sync;
 mod webdav;
 mod workouts;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    thread,
+};
 
-use tauri::Manager;
+use tauri::{
+    Manager, Runtime,
+    plugin::{Builder, TauriPlugin},
+};
 use tauri_plugin_nextcloud_login::Device;
+
+/// Android opens every link in the app's own web view, where the page would replace the app.
+fn outside_links<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("outside-links")
+        .on_navigation(|webview, url| {
+            if !cfg!(target_os = "android") || url.host_str() == Some("tauri.localhost") {
+                return true;
+            }
+            if !matches!(url.scheme(), "http" | "https") {
+                return matches!(url.scheme(), "about" | "blob" | "data");
+            }
+            let device = webview.state::<Arc<dyn Device>>().inner().clone();
+            let url = url.to_string();
+            // Opening waits for the main thread, which is the one that asks here.
+            thread::spawn(move || device.open(&url).ok());
+            false
+        })
+        .build()
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(outside_links())
         .plugin(tauri_plugin_nextcloud_login::init())
         .plugin(tauri_plugin_rest_timer::init())
         .plugin(tauri_plugin_system_accent::init())

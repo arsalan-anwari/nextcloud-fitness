@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update an added plan when a newer version is out. If you changed the plan, your version is kept as a
   copy.
 - Drawings for exercises that come with a plan.
+- Watch a video of every exercise in the app, also full screen, or open it in YouTube. Nothing is
+  loaded from YouTube before you tap.
 
 ### Changed
 - Much less text on every screen.

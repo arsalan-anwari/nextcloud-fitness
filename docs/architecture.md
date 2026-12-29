@@ -203,6 +203,16 @@ fixed in the dataset without an app release.
 An exercise `id` never changes once published, because plans and logs refer to it.
 Videos are single YouTube links from several channels, played in the YouTube player.
 
+`ExerciseVideo.svelte` loads YouTube's player in an iframe, only after a tap. YouTube refuses to
+play without a `Referer` (error 153), so the iframe sets its `referrerpolicy`. The app talks to the
+player with the messages YouTube's own `iframe_api` script sends, so that script never runs in
+the app. No answer within 5 seconds after the iframe loaded counts as no connection.
+
+Tauri's web view on Android refuses the full screen of a page, so the app makes the player fill
+the window itself and turns it on its side while the phone is upright. Android also opens every
+link inside the app's web view: `outside_links` in `src-tauri/src/lib.rs` sends links to other
+sites to the browser or the YouTube app, or the page would replace the app.
+
 A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.svg`.
 `ExerciseDrawing.svelte` fades between them as CSS masks, so they take the theme colour.
 A still drawing uses the same image for both. An exercise that is not in the imported
