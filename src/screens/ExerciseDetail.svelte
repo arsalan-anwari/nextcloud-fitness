@@ -2,13 +2,17 @@
   import BodyMap from "../lib/body/BodyMap.svelte";
   import { MUSCLE_AREAS } from "../lib/body/muscles";
   import ExerciseDrawing from "../lib/exercises/ExerciseDrawing.svelte";
-  import { capitalize, exercises } from "../lib/exercises/exercises";
+  import { capitalize, exercises, type Exercise } from "../lib/exercises/exercises";
   import Card from "../lib/ui/Card.svelte";
   import Screen from "../lib/ui/Screen.svelte";
+  import type { PlanExercise } from "../lib/workouts";
 
-  let { id }: { id: string } = $props();
+  let { id, planExercise }: { id: string; planExercise?: PlanExercise } = $props();
 
-  const exercise = $derived(exercises.find((exercise) => exercise.id === id));
+  type Details = Pick<Exercise, "id" | "name" | "primary_muscle" | "equipment"> & Partial<Exercise>;
+
+  const shipped = $derived(exercises.find((exercise) => exercise.id === id));
+  const exercise: Details | undefined = $derived(shipped ?? planExercise);
   const areas = (muscles: string[]) => muscles.flatMap((muscle) => MUSCLE_AREAS.get(muscle) ?? []);
 </script>
 
@@ -24,30 +28,32 @@
 
 <Screen title={exercise?.name ?? "Exercise"} leave="back">
   {#if exercise}
-    <figure class="flex flex-col gap-2">
-      <ExerciseDrawing id={exercise.id} name={exercise.name} class="mx-auto w-full max-w-72" />
-      <figcaption class="text-center text-xs text-ink-muted">
-        <p>Drawing by Bryl Lim, based on Everkinetic, changed.</p>
-        <p>CC BY-SA 4.0: creativecommons.org/licenses/by-sa/4.0</p>
-      </figcaption>
-    </figure>
+    {#if shipped}
+      <figure class="flex flex-col gap-2">
+        <ExerciseDrawing id={exercise.id} name={exercise.name} class="mx-auto w-full max-w-72" />
+        <figcaption class="text-center text-xs text-ink-muted">
+          <p>Drawing by Bryl Lim, based on Everkinetic, changed.</p>
+          <p>CC BY-SA 4.0: creativecommons.org/licenses/by-sa/4.0</p>
+        </figcaption>
+      </figure>
+    {/if}
     {#if exercise.description}<p>{exercise.description}</p>{/if}
     <Card>
       <div class="flex items-center gap-4">
         <dl class="flex min-w-0 flex-1 flex-col gap-3">
           {@render fact("Primary muscle", exercise.primary_muscle, "bg-accent")}
-          {#if exercise.secondary_muscles.length}
+          {#if exercise.secondary_muscles?.length}
             {@render fact("Secondary muscles", exercise.secondary_muscles.join(", "), "bg-accent/45")}
           {/if}
           {@render fact("Equipment", exercise.equipment)}
-          {@render fact("Difficulty", capitalize(exercise.difficulty))}
+          {#if exercise.difficulty}{@render fact("Difficulty", capitalize(exercise.difficulty))}{/if}
         </dl>
         <div inert class="flex w-36 shrink-0 gap-2">
           {#each ["front", "back"] as const as side (side)}
             <BodyMap
               {side}
               selected={areas([exercise.primary_muscle])}
-              secondary={areas(exercise.secondary_muscles)}
+              secondary={areas(exercise.secondary_muscles ?? [])}
               onselect={() => {}}
             />
           {/each}

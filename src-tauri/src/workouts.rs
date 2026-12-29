@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -41,9 +41,13 @@ pub struct Workout {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkoutItem {
     target: Item,
     own: Option<Settings>,
+    last: Option<LoggedSet>,
+    swapped_from: Option<String>,
+    skipped: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -58,6 +62,7 @@ pub struct Settings {
 #[serde(rename_all = "camelCase")]
 pub struct LoggedSet {
     id: String,
+    item: u32,
     exercise: String,
     reps: Option<u32>,
     seconds: Option<u32>,
@@ -71,11 +76,23 @@ pub struct NewSet {
     round_id: String,
     week: u32,
     day: u32,
+    item: u32,
     exercise: String,
     reps: Option<u32>,
     seconds: Option<u32>,
     weight_kg: Option<f64>,
     done_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemChange {
+    round_id: String,
+    week: u32,
+    day: u32,
+    item: u32,
+    exercise: String,
+    skipped: bool,
 }
 
 #[tauri::command(async)]
@@ -132,6 +149,11 @@ pub fn log_set(db: Db, set: NewSet) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn undo_set(db: Db, id: &str) -> Result<(), String> {
     undo(&db.lock().unwrap(), id).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn change_item(db: Db, change: ItemChange) -> Result<WorkoutItem, String> {
+    save_change(&db.lock().unwrap(), change).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -241,10 +263,11 @@ fn active(db: &Connection) -> Result<Option<ActivePlan>> {
                 week,
                 day,
                 name: workout.name.clone(),
-                items: workout
-                    .items
-                    .iter()
-                    .map(|item| with_settings(db, item.clone()))
+                items: (0..)
+                    .zip(&workout.items)
+                    .map(|(item, planned)| {
+                        workout_item(db, (&round_id, week, day, item), planned.clone())
+                    })
                     .collect::<Result<_>>()?,
                 sets: logged_sets(db, &round_id, week, day)?,
             })
@@ -261,7 +284,37 @@ fn active(db: &Connection) -> Result<Option<ActivePlan>> {
     }))
 }
 
-fn with_settings(db: &Connection, mut target: Item) -> Result<WorkoutItem> {
+fn workout_item(
+    db: &Connection,
+    place: (&str, u32, u32, u32),
+    mut target: Item,
+) -> Result<WorkoutItem> {
+    let (swap, skipped): (Option<String>, bool) = db
+        .query_row(
+            "SELECT exercise, skipped FROM workout_change
+             WHERE round_id = ?1 AND week = ?2 AND day = ?3 AND item = ?4 AND NOT deleted",
+            place,
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default();
+    let swapped_from = swap.map(|exercise| {
+        target.weight_kg = None;
+        target.per_side = None;
+        target.note = None;
+        std::mem::replace(&mut target.exercise, exercise)
+    });
+    let (round_id, week, day, _) = place;
+    let last = db
+        .query_row(
+            "SELECT id, item, exercise, reps, seconds, weight_kg, done_at FROM logged_set
+             WHERE exercise = ?1 AND NOT deleted
+             AND NOT (round_id = ?2 AND week = ?3 AND day = ?4)
+             ORDER BY julianday(done_at) DESC, rowid DESC LIMIT 1",
+            params![target.exercise, round_id, week, day],
+            read_set,
+        )
+        .optional()?;
     let own = db
         .query_row(
             "SELECT reps, weight_kg, rest_seconds FROM exercise_settings
@@ -284,26 +337,35 @@ fn with_settings(db: &Connection, mut target: Item) -> Result<WorkoutItem> {
         target.weight_kg = own.weight_kg.or(target.weight_kg);
         target.rest_seconds = own.rest_seconds.unwrap_or(target.rest_seconds);
     }
-    Ok(WorkoutItem { target, own })
+    Ok(WorkoutItem {
+        target,
+        own,
+        last,
+        swapped_from,
+        skipped,
+    })
+}
+
+fn read_set(row: &Row) -> rusqlite::Result<LoggedSet> {
+    Ok(LoggedSet {
+        id: row.get(0)?,
+        item: row.get(1)?,
+        exercise: row.get(2)?,
+        reps: row.get(3)?,
+        seconds: row.get(4)?,
+        weight_kg: row.get(5)?,
+        done_at: row.get(6)?,
+    })
 }
 
 fn logged_sets(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<Vec<LoggedSet>> {
     let rows = db
         .prepare(
-            "SELECT id, exercise, reps, seconds, weight_kg, done_at FROM logged_set
+            "SELECT id, item, exercise, reps, seconds, weight_kg, done_at FROM logged_set
              WHERE round_id = ?1 AND week = ?2 AND day = ?3 AND NOT deleted
              ORDER BY julianday(done_at), rowid",
         )?
-        .query_map(params![round_id, week, day], |row| {
-            Ok(LoggedSet {
-                id: row.get(0)?,
-                exercise: row.get(1)?,
-                reps: row.get(2)?,
-                seconds: row.get(3)?,
-                weight_kg: row.get(4)?,
-                done_at: row.get(5)?,
-            })
-        })?
+        .query_map(params![round_id, week, day], read_set)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
 }
@@ -327,17 +389,42 @@ fn save_settings(db: &Connection, exercise: &str, own: Settings) -> Result<()> {
     Ok(())
 }
 
-fn check_current(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<()> {
-    let is_current = active(db)?.is_some_and(|plan| {
-        plan.round_id == round_id
-            && plan
-                .workout
-                .is_some_and(|workout| (workout.week, workout.day) == (week, day))
-    });
-    if !is_current {
-        return Err("this is not the current workout".into());
-    }
-    Ok(())
+fn current_items(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<Vec<WorkoutItem>> {
+    active(db)?
+        .filter(|plan| plan.round_id == round_id)
+        .and_then(|plan| plan.workout)
+        .filter(|workout| (workout.week, workout.day) == (week, day))
+        .map(|workout| workout.items)
+        .ok_or_else(|| "this is not the current workout".into())
+}
+
+fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
+    let ItemChange {
+        round_id,
+        week,
+        day,
+        item,
+        exercise,
+        skipped,
+    } = change;
+    check_slug(&exercise)?;
+    let mut items = current_items(db, &round_id, week, day)?;
+    let index = item as usize;
+    let old = items.get(index).ok_or("exercise not found")?;
+    let planned = old.swapped_from.as_ref().unwrap_or(&old.target.exercise);
+    let swap = Some(&exercise).filter(|exercise| *exercise != planned);
+    db.execute(
+        "INSERT INTO workout_change
+         (round_id, week, day, item, exercise, skipped, deleted, device_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5 IS NULL AND NOT ?6, (SELECT id FROM device))
+         ON CONFLICT (round_id, week, day, item) DO UPDATE SET
+         exercise = excluded.exercise, skipped = excluded.skipped,
+         deleted = excluded.deleted, changed_at = excluded.changed_at,
+         device_id = excluded.device_id",
+        params![round_id, week, day, item, swap, skipped],
+    )?;
+    items = current_items(db, &round_id, week, day)?;
+    Ok(items.swap_remove(index))
 }
 
 fn log(db: &Connection, set: NewSet) -> Result<String> {
@@ -347,17 +434,21 @@ fn log(db: &Connection, set: NewSet) -> Result<String> {
     check_range("seconds", set.seconds, 1..=7200)?;
     check_range("weight", set.weight_kg, 0.0..=1000.0)?;
     let done_at = normalize_time(&set.done_at)?;
-    check_current(db, &set.round_id, set.week, set.day)?;
+    let items = current_items(db, &set.round_id, set.week, set.day)?;
+    if set.item as usize >= items.len() {
+        return Err("exercise not found".into());
+    }
     let id = Uuid::new_v4().to_string();
     db.execute(
         "INSERT INTO logged_set
-         (id, round_id, week, day, exercise, reps, seconds, weight_kg, done_at, device_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT id FROM device))",
+         (id, round_id, week, day, item, exercise, reps, seconds, weight_kg, done_at, device_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, (SELECT id FROM device))",
         params![
             id,
             set.round_id,
             set.week,
             set.day,
+            set.item,
             set.exercise,
             set.reps,
             set.seconds,
@@ -381,7 +472,7 @@ fn undo(db: &Connection, id: &str) -> Result<()> {
 }
 
 fn finish(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<()> {
-    check_current(db, round_id, week, day)?;
+    current_items(db, round_id, week, day)?;
     db.execute(
         "INSERT INTO finished_workout (id, round_id, week, day, device_id)
          VALUES (?1, ?2, ?3, ?4, (SELECT id FROM device))",
@@ -424,6 +515,7 @@ mod tests {
             round_id: plan.round_id,
             week: workout.week,
             day: workout.day,
+            item: 0,
             exercise: "squat".into(),
             reps: Some(8),
             seconds: None,
@@ -533,6 +625,7 @@ mod tests {
             logged_sets(&db, &set.round_id, 1, 1).unwrap(),
             [LoggedSet {
                 id,
+                item: 0,
                 exercise: "squat".into(),
                 reps: Some(8),
                 seconds: None,
@@ -554,7 +647,7 @@ mod tests {
         let ids: Vec<_> = current(&db).1.sets.into_iter().map(|s| s.id).collect();
         assert_eq!(ids, [second]);
 
-        let bad: [fn(&mut NewSet); 8] = [
+        let bad: [fn(&mut NewSet); 9] = [
             |set| set.reps = None,
             |set| set.seconds = Some(30),
             |set| set.reps = Some(0),
@@ -562,6 +655,7 @@ mod tests {
             |set| set.exercise = "Squat".into(),
             |set| set.done_at = "2026-12-29".into(),
             |set| set.day = 2,
+            |set| set.item = 2,
             |set| set.round_id = "other".into(),
         ];
         for (index, spoil) in bad.iter().enumerate() {
@@ -570,6 +664,82 @@ mod tests {
             assert!(log(&db, set).is_err(), "case {index}");
         }
         assert_eq!(current(&db).1.sets.len(), 1);
+    }
+
+    fn change(db: &Connection, item: u32, exercise: &str, skipped: bool) -> Result<WorkoutItem> {
+        let (plan, workout) = current(db);
+        save_change(
+            db,
+            ItemChange {
+                round_id: plan.round_id,
+                week: workout.week,
+                day: workout.day,
+                item,
+                exercise: exercise.into(),
+                skipped,
+            },
+        )
+    }
+
+    #[test]
+    fn swaps_and_skips_only_this_workout() {
+        let db = started();
+        log(&db, squat(&db)).unwrap();
+        let settings = Settings {
+            reps: None,
+            weight_kg: Some(80.0),
+            rest_seconds: None,
+        };
+        save_settings(&db, "leg-press", settings).unwrap();
+
+        let swapped = change(&db, 0, "leg-press", false).unwrap();
+        assert_eq!(swapped.swapped_from.as_deref(), Some("squat"));
+        assert_eq!(swapped.target.exercise, "leg-press");
+        assert_eq!((swapped.target.sets, swapped.target.reps), (3, Some(8)));
+        assert_eq!(
+            (swapped.target.weight_kg, &swapped.target.note),
+            (Some(80.0), &None)
+        );
+        let skipped = change(&db, 0, "leg-press", true).unwrap();
+        assert!(skipped.skipped && skipped.swapped_from.is_some());
+        let (_, workout) = current(&db);
+        assert_eq!(workout.items[0], skipped);
+        assert!(!workout.items[1].skipped);
+        assert_eq!(workout.sets[0].exercise, "squat");
+
+        let back = change(&db, 0, "squat", false).unwrap();
+        assert_eq!(
+            (back.target.weight_kg, back.swapped_from),
+            (Some(40.5), None)
+        );
+        assert!(change(&db, 2, "squat", true).is_err());
+        assert!(change(&db, 0, "Leg press", false).is_err());
+
+        change(&db, 0, "plank", true).unwrap();
+        for _ in 0..3 {
+            finish_current(&db);
+        }
+        let (_, workout) = current(&db);
+        assert_eq!((workout.week, workout.day), (3, 1));
+        assert!(!workout.items[0].skipped && workout.items[0].swapped_from.is_none());
+    }
+
+    #[test]
+    fn last_set_comes_from_an_earlier_workout() {
+        let db = started();
+        let mut set = squat(&db);
+        log(&db, set.clone()).unwrap();
+        set.weight_kg = Some(45.0);
+        set.done_at = "2026-12-29T11:30:00Z".into();
+        let latest = log(&db, set.clone()).unwrap();
+        assert_eq!(current(&db).1.items[0].last, None);
+
+        start(&db, "sample").unwrap();
+        let last = current(&db).1.items.swap_remove(0).last.unwrap();
+        assert_eq!((last.id, last.weight_kg), (latest.clone(), Some(45.0)));
+        undo(&db, &latest).unwrap();
+        let last = current(&db).1.items.swap_remove(0).last.unwrap();
+        assert_eq!(last.weight_kg, Some(42.5));
     }
 
     #[test]

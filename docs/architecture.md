@@ -131,3 +131,15 @@ The plan builder edits a draft (`src/lib/plans/draft.ts`) and saves the whole pl
 writes a repeating schedule out as separate weeks, and keeps the fields it does not show,
 such as notes and the plan's own exercises. The format needs a summary, level and licence
 that the builder does not ask for, so a new plan gets fixed values.
+
+## Active workout
+
+`Session` in `src/lib/session.svelte.ts` holds the workout on screen. A set only shows as
+done after SQLite has it, and the exercise to resume at follows from the saved sets.
+
+A logged set keeps the exercise that was done and `item`, its index in the day's exercises,
+from 0. So the same exercise can come twice in one day, and a swap keeps its place.
+`workout_change` holds the skip and the swap per index for that one workout; the plan does
+not change. A swapped exercise takes the sets, reps and rest of the plan but not its weight.
+
+The screen stays on through the Screen Wake Lock API, which the Android web view supports.

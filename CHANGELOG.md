@@ -22,3 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plan builder: make a plan of up to 52 weeks with your own days, sets, reps or seconds, weight and
   rest time, and copy a day or a week. Leaving with unsaved changes asks first.
 - A short description, steps and common mistakes for all 132 exercises.
+- Follow today's workout from Home: change weight and reps in place and tick off each set. Every
+  set is saved at once, so you can stop at any moment and continue at the same exercise.
+- Skip an exercise or swap it for another one, for this workout only.
+- The screen stays on during a workout.
+- Rest timer that vibrates and plays a soft sound, also with the screen off.

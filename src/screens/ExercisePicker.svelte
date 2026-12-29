@@ -6,7 +6,11 @@
   import Button from "../lib/ui/Button.svelte";
   import Screen from "../lib/ui/Screen.svelte";
 
-  let { filters, onpick }: { filters: Filters; onpick: (exercise: Exercise) => void } = $props();
+  let {
+    title = "Add exercise",
+    filters,
+    onpick
+  }: { title?: string; filters: Filters; onpick: (exercise: Exercise) => void } = $props();
 
   const found = $derived.by(() => {
     const { primary, secondary } = findExercises(exercises, filters);
@@ -20,7 +24,7 @@
   }
 </script>
 
-<Screen title="Add exercise" leave="back">
+<Screen {title} leave="back">
   <ExerciseFilters {filters} />
   <p bind:this={status} role="status" tabindex="-1" class="text-ink-muted outline-none">
     {found.length === 0

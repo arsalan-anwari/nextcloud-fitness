@@ -17,6 +17,7 @@
   import Screen from "../lib/ui/Screen.svelte";
   import StatTile from "../lib/ui/StatTile.svelte";
   import { getActivePlan, type ActivePlan } from "../lib/workouts";
+  import ActiveWorkout from "./ActiveWorkout.svelte";
   import Goal from "./Goal.svelte";
   import LogEntry from "./LogEntry.svelte";
   import Measurements from "./Measurements.svelte";
@@ -89,6 +90,11 @@
       </div>
       <ProgressBar label="Workouts done" value={plan.done} max={plan.total} />
       <p class="text-sm text-ink-muted">{plan.done} of {plan.total} workouts done</p>
+      {#if plan.workout}
+        <Button onclick={() => nav.openFullScreen(ActiveWorkout, {})}>
+          {plan.workout.sets.length ? "Continue" : "Start"} workout
+        </Button>
+      {/if}
     </Card>
   {:else if plan === null}
     <Card>

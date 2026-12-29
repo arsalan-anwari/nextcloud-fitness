@@ -84,6 +84,22 @@ const MIGRATIONS: &[&str] = &[
         device_id TEXT NOT NULL
     ) STRICT;
 ",
+    "
+    ALTER TABLE logged_set ADD COLUMN item INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE workout_change (
+        round_id TEXT NOT NULL,
+        week INTEGER NOT NULL,
+        day INTEGER NOT NULL,
+        item INTEGER NOT NULL,
+        exercise TEXT,
+        skipped INTEGER NOT NULL CHECK (skipped IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+        device_id TEXT NOT NULL,
+        PRIMARY KEY (round_id, week, day, item)
+    ) STRICT;
+",
 ];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
