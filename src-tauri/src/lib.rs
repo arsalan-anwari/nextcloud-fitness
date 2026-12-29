@@ -1,6 +1,7 @@
 mod db;
 mod goal;
 mod measurements;
+pub mod mhealth;
 mod plan;
 mod workouts;
 

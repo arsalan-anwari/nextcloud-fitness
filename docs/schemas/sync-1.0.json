@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/sync-1.0.json",
+  "title": "Sync",
+  "description": "The nextcloud_fitness object in the header of a data point. It says which version of the data point this is.",
+  "type": "object",
+  "properties": {
+    "changed_date_time": {
+      "description": "When this version was made: the time of the last edit or deletion, or of the creation.",
+      "$ref": "https://w3id.org/ieee/ieee-1752-schema/date-time-1.0.json"
+    },
+    "deleted": {
+      "description": "True when the person deleted this data point. The body then holds the last known value, which must not be shown or counted.",
+      "type": "boolean"
+    },
+    "device_id": {
+      "description": "The random identifier of the app installation that made this version.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["changed_date_time", "deleted", "device_id"]
+}

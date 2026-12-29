@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/arsalan-anwari/nextcloud-fitness/main/docs/schemas/body-circumference-1.0.json",
+  "title": "Body circumference",
+  "description": "The distance around one part of a person's body, such as the waist.",
+  "type": "object",
+  "properties": {
+    "body_circumference": {
+      "$ref": "https://w3id.org/ieee/ieee-1752-schema/length-unit-value-1.0.json"
+    },
+    "body_site": {
+      "description": "The part of the body that was measured. Left and right are not told apart.",
+      "type": "string",
+      "enum": ["waist", "hips", "chest", "upper arm", "thigh", "neck"]
+    },
+    "effective_time_frame": {
+      "$ref": "https://w3id.org/ieee/ieee-1752-schema/time-frame-1.0.json"
+    }
+  },
+  "required": ["body_circumference", "body_site", "effective_time_frame"]
+}
