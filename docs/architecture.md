@@ -31,6 +31,19 @@ on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar
 not load their data again by themselves. Measurements are the exception: every screen
 reads the one copy in `src/lib/history.svelte.ts`, so call `history.load()` after a change.
 
+## Rest timer
+
+`restTimer` in `src/lib/rest` keeps the end time and the sound and vibration settings in
+`localStorage`, and counts down from the end time, so a restart changes nothing. Android
+suspends the web view, so the `rest-timer` plugin sets an exact alarm for the same time.
+Its receiver vibrates and posts a notification. The sound belongs to the notification
+channel, so the system plays it over the music. Without the notification permission the
+receiver plays it itself, which Android 17 and newer mute while the app is in the
+background. Silent mode and do not disturb turn off the sound but not the vibration.
+In the browser and on the desktop it is only a countdown.
+
+`scripts/rest-sound.py` generates the sound.
+
 ## Sync
 
 Each device writes only to its own folder and reads all of them, so two devices never
@@ -91,7 +104,7 @@ A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.
 A still drawing uses the same image for both. An exercise that is not in the imported
 source needs its own drawing in the same style: 512 x 512, one white path each.
 
-`exercises.json` can also give an exercise a `description`, `steps` and `mistakes`. Any
+Every exercise in `exercises.json` has a `description`, 3 to 6 `steps` and `mistakes`. Any
 screen opens the detail screen with `nav.open(ExerciseDetail, { id })`; an id that is not
 in the list shows a short message.
 
@@ -113,3 +126,8 @@ not overwrite them.
 Starting a plan begins a new round, and the latest round is the active plan. The next
 workout is the first one not finished in that round, whatever the weekday. Finished
 workouts and sets belong to a round, so an earlier round never counts.
+
+The plan builder edits a draft (`src/lib/plans/draft.ts`) and saves the whole plan. It
+writes a repeating schedule out as separate weeks, and keeps the fields it does not show,
+such as notes and the plan's own exercises. The format needs a summary, level and licence
+that the builder does not ask for, so a new plan gets fixed values.
