@@ -6,6 +6,8 @@ export type Entry = Measurement & { time: number };
 class History {
   #all = $state.raw<Measurement[] | null>(null);
   failed = $state(false);
+  #started = 0;
+  #shown = 0;
 
   /** Oldest first, null until the first load */
   readonly entries = $derived.by(() => {
@@ -21,12 +23,16 @@ class History {
   });
 
   load = async () => {
+    const load = ++this.#started;
     try {
-      this.#all = await listMeasurements();
+      const all = await listMeasurements();
+      if (load < this.#shown) return;
+      this.#shown = load;
+      this.#all = all;
       this.failed = false;
     } catch (error) {
       console.error(error);
-      this.failed = true;
+      if (load > this.#shown) this.failed = true;
     }
   };
 }
