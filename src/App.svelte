@@ -12,6 +12,7 @@
 
   listenForBackButton();
 
+  let main: HTMLElement;
   const shown = new WeakSet<object>();
 
   function moveFocus(node: HTMLElement, screen: object) {
@@ -22,6 +23,7 @@
     return async () => {
       await tick();
       if (document.activeElement === document.body) opener?.focus();
+      if (document.activeElement === document.body) main.querySelector<HTMLElement>(":scope > :not([hidden]) h1")?.focus();
     };
   }
 </script>
@@ -29,7 +31,7 @@
 <div
   class="flex h-dvh flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
 >
-  <main class="min-h-0 flex-1">
+  <main bind:this={main} class="min-h-0 flex-1">
     {#key nav.tab}
       <div hidden={nav.stack.length > 0} class="h-full overflow-y-auto">
         <Root />

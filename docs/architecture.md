@@ -101,7 +101,9 @@ and the next `account_status` removes it.
 user id, because the login name can be an e-mail address. The password never goes to the web
 view, SQLite or a log. Errors are fixed kinds without text from the server.
 
-There is no login screen yet. `src/lib/account.ts` has the functions for it.
+`src/lib/currentAccount.svelte.ts` holds the status for all screens. Android can lose the answer
+of `startLogin` while the browser is open, so the screens believe `account_status` instead.
+The sentence for every error kind is in `src/lib/account.ts`.
 
 ## Goal
 
