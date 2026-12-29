@@ -89,6 +89,7 @@ pub fn run() {
             workouts::change_item,
             workouts::finish_workout,
             library::get_library,
+            library::get_exercises,
             library::preview_plan,
             library::install_plan,
             library::fetch_drawings,

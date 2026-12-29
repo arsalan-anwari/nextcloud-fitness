@@ -198,7 +198,9 @@ Any screen opens the goal with `nav.open(Goal, {})`, and `goalText` gives the te
 The app supports a limited set, so each exercise has a drawing, instructions and a
 video. The list lives in `exercises.json` in the fitness-plans dataset. The app ships
 a copy, works from it offline, and refreshes it when online, so a broken video link is
-fixed in the dataset without an app release.
+fixed in the dataset without an app release. It asks for the list when it starts, at most once a
+day, and takes over only the videos and texts of exercises it ships. Names, muscles, filters and
+drawings need a release. A text that is missing in the dataset stays, a missing video is removed.
 
 An exercise `id` never changes once published, because plans and logs refer to it.
 Videos are single YouTube links from several channels, played in the YouTube player.
@@ -232,7 +234,7 @@ list. A plan's own exercise can use a name that is not in the map.
 to it: its own requests would name the phone model, and it can't check a redirect. A request
 only has the name of the app in it, no account or device id. `src/lib/plans/catalog.ts` has the
 functions for the screens. There are requests only when the user opens the library, looks at or
-installs a plan, or when drawings are missing.
+installs a plan, when drawings are missing, and once a day for the exercise list.
 
 Downloaded files are untrusted:
 

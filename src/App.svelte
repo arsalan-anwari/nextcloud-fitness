@@ -4,6 +4,7 @@
   import { currentAccount } from "./lib/currentAccount.svelte";
   import { currentGoal } from "./lib/currentGoal.svelte";
   import { currentSync } from "./lib/currentSync.svelte";
+  import { updateExercises } from "./lib/exercises/exercises";
   import { history } from "./lib/history.svelte";
   import { listenForBackButton } from "./lib/navigation/back";
   import { nav } from "./lib/navigation/nav.svelte";
@@ -27,6 +28,7 @@
     onMeasurementsChanged(history.load).catch(console.error);
     onWorkoutsChanged(() => currentSync.workoutsVersion++).catch(console.error);
     onGoalChanged(currentGoal.load).catch(console.error);
+    updateExercises().catch(console.error);
   }
 
   onMount(currentAccount.load);

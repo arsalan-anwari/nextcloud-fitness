@@ -57,6 +57,7 @@
   <p role="alert" class="font-semibold empty:hidden">{problem}</p>
   {#if plan}
     <PlanWeeks {plan} />
+    <p class="text-sm wrap-anywhere text-ink-muted">{[plan.author, plan.license].filter(Boolean).join(", ")}</p>
   {:else if !loading}
     <Button secondary icon="sync" onclick={load}>Try again</Button>
   {/if}

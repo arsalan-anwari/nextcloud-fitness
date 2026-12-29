@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import data from "./exercises.json";
 
 export interface Exercise {
@@ -16,6 +17,25 @@ export interface Exercise {
 }
 
 export const exercises: Exercise[] = data.exercises;
+
+type Update = Pick<Exercise, "id"> &
+  Record<"youtube_id" | "youtube_channel" | "description", string | null> &
+  Record<"steps" | "mistakes", string[] | null>;
+
+/** First what was downloaded before, then what is new. Rejects with a LibraryError. */
+export async function updateExercises() {
+  for (const refresh of [false, true]) {
+    for (const update of await invoke<Update[]>("get_exercises", { refresh })) {
+      const exercise = exercises.find(({ id }) => id === update.id);
+      if (!exercise) continue;
+      exercise.youtube_id = update.youtube_id ?? undefined;
+      exercise.youtube_channel = update.youtube_channel ?? undefined;
+      exercise.description = update.description ?? exercise.description;
+      exercise.steps = update.steps ?? exercise.steps;
+      exercise.mistakes = update.mistakes ?? exercise.mistakes;
+    }
+  }
+}
 
 export const DIFFICULTIES = ["beginner", "intermediate", "advanced"];
 export const TYPES = ["strength", "cardio", "stretching"];
