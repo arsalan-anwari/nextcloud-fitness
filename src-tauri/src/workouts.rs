@@ -329,6 +329,13 @@ pub fn active(db: &Connection) -> Result<Option<ActivePlan>> {
     }))
 }
 
+/// The plan of the active round, while it has workouts left
+pub fn followed(db: &Connection) -> Result<Option<String>> {
+    Ok(active(db)?
+        .filter(|plan| plan.workout.is_some())
+        .map(|plan| plan.plan_id))
+}
+
 fn workout_item(
     db: &Connection,
     place: (&str, u32, u32, u32),

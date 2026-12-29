@@ -9,7 +9,9 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::{
+    db::next_change,
     goal,
+    library::is_library,
     measurements::{Result, normalize_time},
     mhealth::{self, Header, data_point, schema_id},
     plan::{Plan, check_slug},
@@ -18,6 +20,7 @@ use crate::{
 
 const NAMESPACE: &str = "nextcloud-fitness";
 const VERSION: &str = "1.0";
+const OWN_COPY: &str = " (my version)";
 
 /// A table that is synced with its columns as the fields of a data point
 pub struct Kind {
@@ -267,7 +270,7 @@ impl Kind {
         })
     }
 
-    /// Whether the record won from the local version
+    /// Whether it changed anything on this phone
     pub fn merge(&self, db: &Connection, record: &Record) -> Result<bool> {
         let value = |name: &str| match (name, &record.body[name]) {
             ("id", Value::String(plan_id)) => Sql::Text(plan_id.clone()),
@@ -295,8 +298,25 @@ impl Kind {
             )
             .optional()?
             .transpose()?;
-        if local.is_some_and(|local| record.compare(&local).is_le()) {
-            return Ok(false);
+        let wins = local
+            .as_ref()
+            .is_none_or(|local| record.compare(local).is_gt());
+        let kept = match &local {
+            Some(local) if table == "plan" => {
+                let (old, new) = if wins {
+                    (local, record)
+                } else {
+                    (record, local)
+                };
+                match old.own_copy(new, &device(db)?) {
+                    Some(copy) => self.merge(db, &copy)?,
+                    None => false,
+                }
+            }
+            _ => false,
+        };
+        if !wins {
+            return Ok(kept);
         }
         let header = &record.header;
         let version = [
@@ -329,6 +349,42 @@ impl Kind {
 }
 
 impl Record {
+    /// What the user changed in a library plan, when a newer version of that plan replaces it. Has
+    /// the same id on every phone, so they don't each add one.
+    fn own_copy(&self, new: &Self, device_id: &str) -> Option<Self> {
+        let version = |record: &Self| record.body["version"].as_u64();
+        let Header {
+            created_at,
+            changed_at,
+            deleted,
+            ..
+        } = &self.header;
+        let is_edited = is_library(self.body["id"].as_str()?) && changed_at != created_at;
+        if !is_edited || *deleted || new.header.deleted || version(self) >= version(new) {
+            return None;
+        }
+        let name = format!("{NAMESPACE}:own-copy:{changed_at}:{}", self.body);
+        let id = Uuid::new_v5(&Uuid::NAMESPACE_URL, name.as_bytes()).to_string();
+        let title: String = text(&self.body["title"])
+            .chars()
+            .take(60 - OWN_COPY.len())
+            .collect();
+        let mut body = self.body.clone();
+        body["id"] = id.clone().into();
+        body["version"] = 1.into();
+        body["title"] = format!("{}{OWN_COPY}", title.trim_end()).into();
+        Some(Self {
+            header: Header {
+                uuid: id,
+                created_at: changed_at.clone(),
+                changed_at: changed_at.clone(),
+                deleted: false,
+                device_id: device_id.into(),
+            },
+            body,
+        })
+    }
+
     /// The same order as mhealth::compare_versions
     fn compare(&self, other: &Self) -> Ordering {
         let version = |record: &Self| {
@@ -344,6 +400,30 @@ impl Record {
         };
         version(self).cmp(&version(other))
     }
+}
+
+/// Installs or updates a library plan. Its two times stay equal until the user changes it, and
+/// both are synced, so every phone knows if a plan was edited.
+pub fn install_plan(db: &Connection, plan: &Plan) -> Result<()> {
+    let now = next_change("(SELECT changed_at FROM plan WHERE id = ?1)");
+    let now: String = db.query_row(&format!("SELECT {now}"), [&plan.id], |row| row.get(0))?;
+    let record = Record {
+        header: Header {
+            uuid: String::new(),
+            created_at: now.clone(),
+            changed_at: now,
+            deleted: false,
+            device_id: device(db)?,
+        },
+        body: serde_json::to_value(plan)?,
+    };
+    let [kind, ..] = &KINDS;
+    kind.merge(db, &record)?;
+    Ok(())
+}
+
+fn device(db: &Connection) -> rusqlite::Result<String> {
+    db.query_row("SELECT id FROM device", [], |row| row.get(0))
 }
 
 fn read<T: DeserializeOwned>(body: &Value) -> Result<T> {
@@ -527,6 +607,38 @@ mod tests {
             r#"{"exercise":"squat","weight_kg":60.0}"#
         );
         assert_ne!(record.header.uuid, ID, "it follows from the exercise");
+    }
+
+    #[test]
+    fn an_edited_library_plan_is_kept_in_any_order() {
+        let plan = kind("plan");
+        let version = |number: u32, changed: &str, deleted: bool| {
+            let mut body = sample();
+            body["version"] = number.into();
+            let mut point = point(plan, body);
+            let sync = &mut point["header"]["nextcloud_fitness"];
+            sync["changed_date_time"] = format!("2026-12-29T07:00:0{changed}Z").into();
+            sync["deleted"] = deleted.into();
+            plan.read_point(&point).unwrap()
+        };
+        let rows = |versions: [&Record; 2]| {
+            let db = crate::db::open(":memory:".as_ref()).unwrap();
+            for version in versions {
+                assert!(plan.merge(&db, version).unwrap());
+                assert!(!plan.merge(&db, version).unwrap());
+            }
+            let mut query = db.prepare("SELECT body FROM plan ORDER BY id").unwrap();
+            let rows = query.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<Vec<String>>>().unwrap()
+        };
+        let (edited, new) = (version(1, "1.000", false), version(2, "2.000", false));
+        let kept = rows([&edited, &new]);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept, rows([&new, &edited]));
+        let deleted = version(2, "2.000", true);
+        assert_eq!(rows([&edited, &deleted]).len(), 1);
+        let same = version(1, "2.000", false);
+        assert_eq!(rows([&edited, &same]).len(), 1);
     }
 
     #[test]

@@ -35,6 +35,13 @@ export const syncNow = () => invoke<SyncStatus>("sync_now");
 
 export const syncStatus = () => invoke<SyncStatus>("sync_status");
 
+/**
+ * The account this phone synced with before, null when it is the same one or there is no data on
+ * this phone. Ask the user before the first sync after signing in: it uploads everything on this
+ * phone to the new account. Rejects with a SyncError.
+ */
+export const otherAccount = () => invoke<{ server: string; userId: string } | null>("other_account");
+
 /** Load the history again when this is called. Resolves to a function that stops listening. */
 export const onMeasurementsChanged = (callback: () => void) =>
   listen("measurements-changed", callback);

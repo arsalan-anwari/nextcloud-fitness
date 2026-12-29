@@ -30,7 +30,7 @@ pub struct Plan {
     pub assets: Vec<Asset>,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Beginner,
@@ -228,7 +228,7 @@ pub fn check_slug(id: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_length(name: &str, text: &str, range: RangeInclusive<usize>) -> Result<()> {
+pub fn check_length(name: &str, text: &str, range: RangeInclusive<usize>) -> Result<()> {
     check_range(&format!("{name} length"), text.chars().count(), range)
 }
 
