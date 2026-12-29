@@ -111,7 +111,9 @@ the files with changes:
   replaces files with the chunked upload API and an `If` header with the ETag. When the file is
   another version, it is read first and then replaced.
 - **Another account, or a deleted `Fitness` folder.** ETags are forgotten. The local data stays,
-  the phone takes over all of it, also what other phones entered, and uploads it.
+  the phone takes over all of it, also what other phones entered, and uploads it. After signing in
+  with another account the app asks first, and nothing syncs until the user agrees. The other
+  answer signs out.
 - **A reinstalled app** has a new device id. It reads the old folder and never writes to it.
 
 An app may only write in its own folder. What it puts in the folder of another device is read,

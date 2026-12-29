@@ -1,5 +1,5 @@
 import { createSubscriber } from "svelte/reactivity";
-import { NEEDS_USER, SYNC_ERRORS, syncNow, syncStatus, type SyncStatus } from "./sync";
+import { NEEDS_USER, otherAccount, SYNC_ERRORS, syncNow, syncStatus, type SyncError, type SyncStatus } from "./sync";
 import { formatAgo } from "./ui/datetime";
 
 const SOON = 1000;
@@ -14,6 +14,9 @@ export class CurrentSync {
   workoutsVersion = $state(0);
   /** Of the last sync that finished with this account. Before that, Rust can still give the old one. */
   last = $state.raw<SyncStatus | null>(null);
+  /** The account this phone synced with before. Nothing syncs until the user has answered for this one. */
+  other = $state.raw<Awaited<ReturnType<typeof otherAccount>>>(null);
+  #allowed = false;
   #account: string | null = null;
   #session = 0;
   /** The sync that a change is waiting for */
@@ -58,10 +61,19 @@ export class CurrentSync {
     this.#session++;
     this.#account = account;
     this.last = null;
+    this.other = null;
+    this.#allowed = false;
     this.#stop();
     this.#stopWaiting();
     this.sync();
   }
+
+  /** The user wants the data of the other account in this one */
+  accept = () => {
+    this.other = null;
+    this.#allowed = true;
+    this.sync();
+  };
 
   /** After a change. Joins changes that come right after each other, and a change that can wait never delays one that can't. */
   soon(later = false) {
@@ -78,11 +90,20 @@ export class CurrentSync {
   sync = () => {
     this.#stopWaiting();
     // A refused password stays refused, and trying again makes Nextcloud slow down this phone.
-    if (!this.#account || this.error === "signedOut") return;
+    if (!this.#account || this.other || this.error === "signedOut") return;
     this.running = true;
     // Android can lose the answer while the app is in the background.
     this.#check ??= setInterval(() => this.#read(syncStatus), CHECK);
-    this.#read(syncNow);
+    this.#read(this.#allowed ? syncNow : this.#askFirst);
+  };
+
+  #askFirst = async () => {
+    const session = this.#session;
+    const other = await otherAccount();
+    if (session !== this.#session) return syncStatus();
+    this.other = other;
+    this.#allowed = !other;
+    return other ? syncStatus() : syncNow();
   };
 
   async #read(ask: () => Promise<SyncStatus>) {
@@ -92,7 +113,8 @@ export class CurrentSync {
       status = await ask();
     } catch (error) {
       console.error(error);
-      status = { running: false, lastSuccess: null, lastError: "storage", skipped: 0 };
+      const lastError = (error as SyncError) in SYNC_ERRORS ? (error as SyncError) : "storage";
+      status = { running: false, lastSuccess: null, lastError, skipped: 0 };
     }
     if (session !== this.#session || status.running) return;
     this.last = status;
