@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { currentSync } from "../lib/currentSync.svelte";
+  import { Loaded } from "../lib/loaded.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
   import { copyTitle, exerciseName, planLength, planWeeks, summarize } from "../lib/plans/draft";
   import Badge from "../lib/ui/Badge.svelte";
@@ -12,9 +14,9 @@
     deletePlan,
     getActivePlan,
     getPlan,
+    listPlans,
     savePlan,
     startPlan,
-    type ActivePlan,
     type Plan
   } from "../lib/workouts";
   import PlanBuilder from "./PlanBuilder.svelte";
@@ -22,8 +24,12 @@
   let { id }: { id: string } = $props();
 
   const depth = nav.stack.length;
-  let plan = $state.raw<Plan>();
-  let current = $state.raw<ActivePlan | null>(null);
+  const loaded = new Loaded(async () => {
+    const wanted = id;
+    const [plans, current] = await Promise.all([listPlans(), getActivePlan()]);
+    const exists = plans.some((plan) => plan.id === wanted);
+    return { plan: exists ? await getPlan(wanted) : null, current };
+  });
   let week = $state("0");
   let starting = $state(false);
   let deleting = $state(false);
@@ -31,21 +37,22 @@
   let status = $state("");
   let error = $state("");
 
+  /** null when it is deleted */
+  const plan = $derived(loaded.value?.plan);
+  const current = $derived(loaded.value?.current);
   const active = $derived(current?.planId === id);
   const running = $derived(current?.workout ? current : null);
   const weeks = $derived(plan ? planWeeks(plan) : []);
   const days = $derived((weeks[Number(week)] ?? weeks[0])?.days ?? []);
 
   async function load() {
-    try {
-      [plan, current] = await Promise.all([getPlan(id), getActivePlan()]);
-      if (!weeks[Number(week)]) week = "0";
-    } catch {
-      error = "This plan could not be loaded.";
-    }
+    await loaded.load();
+    if (!weeks[Number(week)]) week = "0";
+    if (plan === null) starting = deleting = false;
   }
 
   $effect(() => {
+    currentSync.workoutsVersion;
     if (nav.stack.length === depth) load();
   });
 
@@ -107,7 +114,7 @@
     </div>
   {/if}
   <p role="status" class="empty:hidden">{status}</p>
-  <p role="alert" class="font-semibold empty:hidden">{error}</p>
+  <p role="alert" class="font-semibold empty:hidden">{loaded.failed ? "This plan could not be loaded." : error}</p>
   {#if plan}
     <SegmentedTabs
       label="Weeks"
@@ -130,6 +137,8 @@
         {/each}
       </div>
     </SegmentedTabs>
+  {:else if plan === null}
+    <p>This plan was deleted</p>
   {/if}
 </Screen>
 

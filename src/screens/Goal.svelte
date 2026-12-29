@@ -62,6 +62,12 @@
     currentGoal.load();
   });
 
+  /** From here on, a goal from another phone must not switch to another kind */
+  function type(values: Partial<Record<GoalKind, number | null>>, value: number | null) {
+    chosenKind = kind;
+    values[kind] = value;
+  }
+
   const updateNow = () => (now = toDateTimeInput(new Date()));
 
   async function finish(change: () => Promise<void>) {
@@ -123,7 +129,7 @@
               step={0.5}
               required
               {...targetLimits(kind, weight)}
-              bind:value={() => target, (value) => (targets[kind] = value)}
+              bind:value={() => target, (value) => type(targets, value)}
             />
             {#if kind !== "maintain"}
               <NumberField
@@ -132,7 +138,7 @@
                 decimals={2}
                 required
                 {...RATE_LIMITS}
-                bind:value={() => rate, (value) => (rates[kind] = value)}
+                bind:value={() => rate, (value) => type(rates, value)}
               />
             {/if}
             <p role="status" class="empty:hidden">

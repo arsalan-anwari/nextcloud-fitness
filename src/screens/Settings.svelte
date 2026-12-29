@@ -99,5 +99,5 @@
 </Screen>
 
 <ConfirmDialog title="Sign out?" confirm="Sign out" onconfirm={() => keepFocus(account.signOut)} bind:open={asking}>
-  <p>Your measurements stay on this phone.</p>
+  <p>Your data stays on this phone.</p>
 </ConfirmDialog>

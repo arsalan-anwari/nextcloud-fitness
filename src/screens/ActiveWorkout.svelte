@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { MUSCLE_AREAS } from "../lib/body/muscles";
+  import { currentSync } from "../lib/currentSync.svelte";
   import ExerciseDrawing from "../lib/exercises/ExerciseDrawing.svelte";
   import { exercises } from "../lib/exercises/exercises";
   import { Filters } from "../lib/exercises/filters.svelte";
@@ -40,14 +41,27 @@
     screenLock?.catch(console.error);
   }
 
+  $effect(() => {
+    currentSync.workoutsVersion;
+    untrack(() => session?.refresh());
+  });
+
   async function load() {
+    const version = currentSync.workoutsVersion;
     try {
       session = await Session.load();
       failed = false;
+      if (version !== currentSync.workoutsVersion) session.refresh();
     } catch (error) {
       console.error(error);
       failed = true;
     }
+  }
+
+  async function openCurrent() {
+    await load();
+    await tick();
+    top?.focus();
   }
 
   function go(session: Session, index: number) {
@@ -58,12 +72,13 @@
   function swap(session: Session, muscle = "") {
     const filters = new Filters();
     filters.area = MUSCLE_AREAS.get(muscle)?.[0] ?? "";
+    const { exercise: old } = session.item.target;
     nav.open(ExercisePicker, {
       title: "Swap exercise",
       filters,
       onpick(exercise) {
         nav.back();
-        session.change(exercise.id, false);
+        if (session.item.target.exercise === old) session.change(exercise.id, false);
       }
     });
   }
@@ -124,7 +139,7 @@
     {const shipped = $derived(exercises.find((exercise) => exercise.id === id))}
     {const planExercise = $derived(session.planExercise(id))}
     {const isLast = $derived(index === session.items.length - 1)}
-    <div bind:this={top} class="scroll-mt-20">
+    <div bind:this={top} tabindex="-1" class="scroll-mt-20 outline-none">
       <ProgressBar label="Exercises" value={index + 1} max={session.items.length} />
     </div>
     <div aria-live="polite">
@@ -152,7 +167,9 @@
     {#if item.skipped}
       <Card>
         <p class="font-semibold">Skipped</p>
-        <Button secondary icon="undo" onclick={() => session?.change(id, false)}>Undo skip</Button>
+        {#if !session.notice}
+          <Button secondary icon="undo" onclick={() => session?.change(id, false)}>Undo skip</Button>
+        {/if}
       </Card>
     {/if}
     {#if !item.skipped || session.rows[index].some((row) => row.setId)}
@@ -169,7 +186,10 @@
           {#each session.rows[index] as row, number}
             {const set = $derived(session.setOf(row))}
             {#if set || !item.skipped}
-              <tr>
+              <tr
+                onfocusin={() => session && (session.editing = row)}
+                onfocusout={() => session && (session.editing = null)}
+              >
                 <th scope="row">{number + 1}</th>
                 {#if set}
                   <td>{set.weightKg ?? "–"}</td>
@@ -233,7 +253,7 @@
     <RestCard />
 
     <div class="flex flex-wrap gap-2 *:flex-1 *:whitespace-nowrap">
-      {#if !item.skipped}
+      {#if !item.skipped && !session.notice}
         <Button secondary icon="skip" class="px-3!" aria-label="Skip exercise" onclick={() => session?.skip()}>Skip</Button>
         <Button
           secondary
@@ -257,21 +277,31 @@
       {/if}
     </div>
 
-    <div class="sticky bottom-0 -mb-4 flex gap-2 bg-surface py-2">
-      <IconButton
-        icon="back"
-        label="Previous exercise"
-        disabled={index === 0}
-        onclick={() => session && go(session, index - 1)}
-      />
-      {#if isLast}
-        <Button icon="finish" class="flex-1" onclick={openFinish}>Finish</Button>
-      {:else}
-        <Button class="flex-1" aria-label="Next exercise" onclick={() => session && go(session, index + 1)}>
-          Next
-          <Icon name="next" />
-        </Button>
-      {/if}
+    <div class="sticky bottom-0 -mb-4 flex flex-col gap-2 bg-surface py-2">
+      <div role="status" class="flex flex-wrap items-center gap-2 empty:hidden">
+        {#if session.notice}
+          <p class="flex-1 basis-32 font-semibold">{session.notice.text}</p>
+          <Button class="px-4!" onclick={session.notice.next ? openCurrent : () => nav.back()}>
+            {session.notice.next ? "Current workout" : "Close"}
+          </Button>
+        {/if}
+      </div>
+      <div class="flex gap-2">
+        <IconButton
+          icon="back"
+          label="Previous exercise"
+          disabled={index === 0}
+          onclick={() => session && go(session, index - 1)}
+        />
+        {#if isLast}
+          <Button icon="finish" class="flex-1 px-2!" onclick={openFinish}>Finish</Button>
+        {:else}
+          <Button class="flex-1 px-2!" aria-label="Next exercise" onclick={() => session && go(session, index + 1)}>
+            Next
+            <Icon name="next" />
+          </Button>
+        {/if}
+      </div>
     </div>
 
     <Dialog title="Finish {session.name}?" bind:open={finishing}>

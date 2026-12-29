@@ -2,11 +2,12 @@
   import { isTauri } from "@tauri-apps/api/core";
   import { onMount, tick, untrack } from "svelte";
   import { currentAccount } from "./lib/currentAccount.svelte";
+  import { currentGoal } from "./lib/currentGoal.svelte";
   import { currentSync } from "./lib/currentSync.svelte";
   import { history } from "./lib/history.svelte";
   import { listenForBackButton } from "./lib/navigation/back";
   import { nav } from "./lib/navigation/nav.svelte";
-  import { onMeasurementsChanged } from "./lib/sync";
+  import { onGoalChanged, onMeasurementsChanged, onWorkoutsChanged } from "./lib/sync";
   import TabBar from "./lib/ui/TabBar.svelte";
   import Explore from "./screens/Explore.svelte";
   import Home from "./screens/Home.svelte";
@@ -22,7 +23,11 @@
   );
 
   listenForBackButton();
-  if (isTauri()) onMeasurementsChanged(history.load).catch(console.error);
+  if (isTauri()) {
+    onMeasurementsChanged(history.load).catch(console.error);
+    onWorkoutsChanged(() => currentSync.workoutsVersion++).catch(console.error);
+    onGoalChanged(currentGoal.load).catch(console.error);
+  }
 
   onMount(currentAccount.load);
 
@@ -31,9 +36,11 @@
     untrack(() => currentSync.follow(current));
   });
 
-  async function resume() {
-    if (document.visibilityState !== "visible") return;
+  async function showOrHide() {
+    if (document.visibilityState !== "visible") return currentSync.hurry();
     history.load();
+    currentGoal.load();
+    currentSync.workoutsVersion++;
     await currentAccount.load();
     currentSync.sync();
   }
@@ -54,7 +61,7 @@
   }
 </script>
 
-<svelte:document onvisibilitychange={resume} />
+<svelte:document onvisibilitychange={showOrHide} />
 
 <div
   class="flex h-dvh flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"

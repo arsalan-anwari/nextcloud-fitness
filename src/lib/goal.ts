@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { change } from "./change";
 import { DAY, trend, type Point } from "./chart";
 import { formatDate, formatValue } from "./format";
 import { METRICS } from "./measurements";
@@ -171,6 +172,6 @@ export function verdictText(goal: Goal, verdict: Verdict, weights: Point[], now:
 export const getGoal = () => invoke<Goal | null>("get_goal");
 
 /** Replaces the current goal */
-export const saveGoal = (goal: Goal) => invoke<void>("save_goal", { goal });
+export const saveGoal = (goal: Goal) => change<void>("save_goal", { goal });
 
-export const deleteGoal = () => invoke<void>("delete_goal");
+export const deleteGoal = () => change<void>("delete_goal");
