@@ -11,13 +11,16 @@
 The app works fully offline. SQLite is the source the screens read from. Only sync,
 the plan library and exercise videos use the network.
 
-The Android project in `src-tauri/gen` is generated in CI and not committed. Native
-code goes in a Tauri plugin, not in the generated project.
+The Android project in `src-tauri/gen` is generated and not committed. Native code goes
+in a Tauri plugin, not in the generated project: one crate per feature in
+`src-tauri/plugins/<name>`, with its Kotlin in `android/`.
 
 ## Theme
 
 Every colour derives from `--accent` in `src/app.css`, and light or dark follows the
-system. The accent will come from the Android system palette, with a fixed fallback.
+system. On Android 12 and newer the `system-accent` plugin reads the system palette and
+the app replaces `--accent` and `--on-accent` with it. Everywhere else the blue in
+`src/app.css` stays.
 
 ## Navigation
 

@@ -32,9 +32,19 @@ just check
 just test
 ```
 
-Run `just` to see every recipe. APKs are built by GitHub Actions: `just apk` starts a
-test build and `just apk-download` fetches it. How the pieces fit together is described
-in [docs/architecture.md](docs/architecture.md).
+Run `just` to see every recipe. How the pieces fit together is described in
+[docs/architecture.md](docs/architecture.md).
+
+`just apk-debug` builds a debug APK and `just apk-install` puts it on a phone connected
+over USB with [USB debugging](https://developer.android.com/studio/debug/dev-options) on.
+On NixOS the first build downloads a few GB, and running it accepts the
+[Android SDK licence](https://developer.android.com/studio/terms). Elsewhere, first
+install what Tauri needs for
+[Android](https://v2.tauri.app/start/prerequisites/#android), with the NDK version from
+[release.yml](.github/workflows/release.yml).
+
+GitHub Actions can build an APK too: `just apk` starts a test build and
+`just apk-download` fetches it.
 
 Plans and the exercise list live in the Hugging Face dataset. To work on them, download
 it into `data/`, then use `just validate` and `just catalog`. This needs
