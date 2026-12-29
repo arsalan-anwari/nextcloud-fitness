@@ -49,6 +49,16 @@ own folder. When folders disagree about an entry, the latest change wins.
 Login uses Nextcloud Login Flow v2 in the system browser. The app password must be
 stored encrypted with a key from the Android Keystore, never in SQLite or a log.
 
+## Exercises
+
+The app supports a limited set, so each exercise has a drawing, instructions and a
+video. The list lives in `exercises.json` in the fitness-plans dataset. The app ships
+a copy, works from it offline, and refreshes it when online, so a broken video link is
+fixed in the dataset without an app release.
+
+An exercise `id` never changes once published, because plans and logs refer to it.
+Videos are single YouTube links from several channels, played in the YouTube player.
+
 ## Plans
 
 The app reads `catalog.json`, then downloads a plan's `plan.json` and the files in its
