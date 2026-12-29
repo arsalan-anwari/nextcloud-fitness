@@ -32,6 +32,7 @@ pub fn run() {
             workouts::save_exercise_settings,
             workouts::log_set,
             workouts::undo_set,
+            workouts::change_item,
             workouts::finish_workout,
         ])
         .run(tauri::generate_context!())

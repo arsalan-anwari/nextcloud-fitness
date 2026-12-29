@@ -15,3 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explore: tap a muscle on the body or choose it from a list, search by name, and filter by
   equipment, difficulty and type.
 - A detail screen for every exercise with its animated drawing, muscles, equipment and difficulty.
+- Follow today's workout from Home: change weight and reps in place and tick off each set. Every
+  set is saved at once, so you can stop at any moment and continue at the same exercise.
+- Skip an exercise or swap it for another one, for this workout only.
+- The screen stays on during a workout.
+- Rest timer that vibrates and plays a soft sound, also with the screen off.

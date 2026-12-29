@@ -56,6 +56,8 @@ export interface ExerciseSettings {
 
 export interface LoggedSet {
   id: string;
+  /** Index in the workout's items */
+  item: number;
   exercise: string;
   reps: number | null;
   seconds: number | null;
@@ -64,12 +66,22 @@ export interface LoggedSet {
   doneAt: string;
 }
 
+export interface WorkoutItem {
+  /** Has the swap and the user's own settings applied */
+  target: PlanItem;
+  own: ExerciseSettings | null;
+  /** The latest set of this exercise before this workout */
+  last: LoggedSet | null;
+  /** The planned exercise, null when it was not swapped */
+  swappedFrom: string | null;
+  skipped: boolean;
+}
+
 export interface Workout {
   week: number;
   day: number;
   name: string;
-  /** target has the user's own settings applied */
-  items: { target: PlanItem; own: ExerciseSettings | null }[];
+  items: WorkoutItem[];
   sets: LoggedSet[];
 }
 
@@ -113,6 +125,10 @@ export const logSet = (set: WorkoutRef & Omit<LoggedSet, "id">) =>
   invoke<string>("log_set", { set });
 
 export const undoSet = (id: string) => invoke<void>("undo_set", { id });
+
+/** Swaps or skips an exercise in this workout only. The planned exercise undoes a swap. */
+export const changeItem = (change: WorkoutRef & { item: number; exercise: string; skipped: boolean }) =>
+  invoke<WorkoutItem>("change_item", { change });
 
 export const finishWorkout = ({ roundId, week, day }: WorkoutRef) =>
   invoke<void>("finish_workout", { roundId, week, day });

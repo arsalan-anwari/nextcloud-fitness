@@ -111,3 +111,15 @@ not overwrite them.
 Starting a plan begins a new round, and the latest round is the active plan. The next
 workout is the first one not finished in that round, whatever the weekday. Finished
 workouts and sets belong to a round, so an earlier round never counts.
+
+## Active workout
+
+`Session` in `src/lib/session.svelte.ts` holds the workout on screen. A set only shows as
+done after SQLite has it, and the exercise to resume at follows from the saved sets.
+
+A logged set keeps the exercise that was done and `item`, its index in the day's exercises,
+from 0. So the same exercise can come twice in one day, and a swap keeps its place.
+`workout_change` holds the skip and the swap per index for that one workout; the plan does
+not change. A swapped exercise takes the sets, reps and rest of the plan but not its weight.
+
+The screen stays on through the Screen Wake Lock API, which the Android web view supports.
