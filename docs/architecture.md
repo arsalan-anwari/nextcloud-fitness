@@ -136,6 +136,11 @@ never touches it.
 
 `src/lib/sync.ts` has the functions and events for the screens. An event only says what to load
 again.
+
+`src/lib/currentSync.svelte.ts` syncs when the app opens or comes back, after connecting, and a
+second after the last change made through `src/lib/measurements.ts`. `App.svelte` tells it which
+account is signed in. Until a sync with that account has finished, `sync_status` can still give the
+time of the account before it, so the screens do not show it.
 `just test-sync` runs the same tests against a real Nextcloud in Docker.
 
 ## Account

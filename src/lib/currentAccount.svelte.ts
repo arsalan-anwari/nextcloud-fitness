@@ -12,6 +12,8 @@ export class CurrentAccount {
   problem = $state("");
   /** What went wrong with signing out */
   notice = $state("");
+  /** Takes a while when the server does not answer */
+  signingOut = $state(false);
   #login = 0;
   #load = 0;
 
@@ -57,6 +59,7 @@ export class CurrentAccount {
 
   signOut = async () => {
     this.notice = "";
+    this.signingOut = true;
     try {
       if (!(await signOut())) {
         this.notice = "Your app password may still work. Remove it in Nextcloud under Settings, Security";
@@ -66,6 +69,7 @@ export class CurrentAccount {
       this.notice = "Signing out did not work. Try again";
     }
     await this.load();
+    this.signingOut = false;
   };
 }
 

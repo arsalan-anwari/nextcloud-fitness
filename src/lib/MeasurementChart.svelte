@@ -24,7 +24,7 @@
   const smooth = $derived(trend(entries));
   const visible = $derived(entries.filter(({ time }) => time >= start));
   const visibleTrend = $derived(smooth.filter(({ time }) => time >= start));
-  const selected = $derived(touched && visible.includes(touched) ? touched : null);
+  const selected = $derived(visible.find(({ id }) => id === touched?.id));
   const current = $derived(selected ?? visible.at(-1));
   const levels = $derived(visible.length > 0 ? ticks(visible.map(({ value }) => value)) : [0, 1, 2, 3]);
 
