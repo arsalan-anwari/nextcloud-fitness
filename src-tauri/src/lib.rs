@@ -1,4 +1,5 @@
 mod db;
+mod goal;
 mod measurements;
 mod plan;
 mod workouts;
@@ -22,6 +23,9 @@ pub fn run() {
             measurements::edit_measurement,
             measurements::delete_measurement,
             measurements::list_measurements,
+            goal::get_goal,
+            goal::save_goal,
+            goal::delete_goal,
             workouts::list_plans,
             workouts::get_plan,
             workouts::save_plan,

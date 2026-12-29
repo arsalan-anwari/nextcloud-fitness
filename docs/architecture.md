@@ -61,6 +61,21 @@ own folder. When folders disagree about an entry, the latest change wins.
 Login uses Nextcloud Login Flow v2 in the system browser. The app password must be
 stored encrypted with a key from the Android Keystore, never in SQLite or a log.
 
+## Goal
+
+There is one goal, in the `goal` table and `src/lib/currentGoal.svelte.ts`. `judge` in
+`src/lib/goal.ts` compares it with the logged weights:
+
+- It averages the weights per day and fits a straight line through the last 28 days, from the
+  start day of the goal on. The slope is the weekly change.
+- It needs 4 days with a weight, at least 20 days between the first and the last, and one from
+  the last 10 days. With less, one odd day decides the outcome.
+- On track is within half the target rate, at most 0.25 kg a week. Maintain is within 2% of the
+  target weight.
+- The target is reached when the smoothed weight passes it, and stays reached within that 2%.
+
+Any screen opens the goal with `nav.open(Goal, {})`, and `goalText` gives the text for a row.
+
 ## Exercises
 
 The app supports a limited set, so each exercise has a drawing, instructions and a
