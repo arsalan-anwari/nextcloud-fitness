@@ -9,6 +9,10 @@ use uuid::Uuid;
 pub type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 pub type Db<'a> = State<'a, Mutex<Connection>>;
 
+// Always later than the replaced version, so a slow clock can't make a change lose in a sync.
+const NEXT_CHANGE: &str = "max(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    strftime('%Y-%m-%dT%H:%M:%fZ', changed_at, '+0.001 seconds'))";
+
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Measurement {
@@ -43,7 +47,7 @@ pub fn list_measurements(db: Db) -> Result<Vec<Measurement>, String> {
     list(&db.lock().unwrap()).map_err(|e| e.to_string())
 }
 
-fn check_value(metric: &str, value: f64) -> Result<()> {
+pub fn check_value(metric: &str, value: f64) -> Result<()> {
     let (range, unit) = match metric {
         "weight" => (20.0..=500.0, "kg"),
         "waist" | "hips" | "chest" => (30.0..=300.0, "cm"),
@@ -86,8 +90,10 @@ fn edit(db: &Connection, id: &str, value: f64, measured_at: &str) -> Result<()> 
         .ok_or("measurement not found")?;
     check_value(&metric, value)?;
     db.execute(
-        "UPDATE measurement SET value = ?2, measured_at = ?3, device_id = (SELECT id FROM device),
-         changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
+        &format!(
+            "UPDATE measurement SET value = ?2, measured_at = ?3,
+             device_id = (SELECT id FROM device), changed_at = {NEXT_CHANGE} WHERE id = ?1"
+        ),
         params![id, value, normalize_time(measured_at)?],
     )?;
     Ok(())
@@ -95,8 +101,10 @@ fn edit(db: &Connection, id: &str, value: f64, measured_at: &str) -> Result<()> 
 
 fn delete(db: &Connection, id: &str) -> Result<()> {
     let deleted = db.execute(
-        "UPDATE measurement SET deleted = 1, device_id = (SELECT id FROM device),
-         changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1 AND NOT deleted",
+        &format!(
+            "UPDATE measurement SET deleted = 1, device_id = (SELECT id FROM device),
+             changed_at = {NEXT_CHANGE} WHERE id = ?1 AND NOT deleted"
+        ),
         [id],
     )?;
     if deleted == 0 {
@@ -140,14 +148,15 @@ mod tests {
         // Looks like it was written long ago on another device, so the changes below are visible.
         let backdate = || {
             db.execute(
-                "UPDATE measurement SET created_at = 'old', changed_at = 'old', device_id = 'other'",
+                "UPDATE measurement SET created_at = 'old', changed_at = '2020-01-01T00:00:00.000Z',
+                 device_id = 'other'",
                 [],
             )
             .unwrap()
         };
         let stored = || -> (String, bool, bool, bool) {
             db.query_row(
-                "SELECT created_at, changed_at > '2026' AND changed_at <> 'old', deleted,
+                "SELECT created_at, changed_at > '2026', deleted,
                  device_id = (SELECT id FROM device) FROM measurement",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
@@ -175,6 +184,25 @@ mod tests {
         assert_eq!(list(&db).unwrap(), []);
         assert!(edit(&db, &id, 79.9, NOON).is_err());
         assert!(delete(&db, &id).is_err());
+    }
+
+    #[test]
+    fn changes_are_later_than_the_version_they_replace() {
+        let db = open();
+        let id = add(&db, "weight", 80.5, NOON).unwrap();
+        db.execute(
+            "UPDATE measurement SET changed_at = '2100-12-31T23:59:59.999Z'",
+            [],
+        )
+        .unwrap();
+        let changed_at = || -> String {
+            db.query_row("SELECT changed_at FROM measurement", [], |row| row.get(0))
+                .unwrap()
+        };
+        edit(&db, &id, 79.9, NOON).unwrap();
+        assert_eq!(changed_at(), "2101-01-01T00:00:00.000Z");
+        delete(&db, &id).unwrap();
+        assert_eq!(changed_at(), "2101-01-01T00:00:00.001Z");
     }
 
     #[test]
