@@ -97,3 +97,8 @@ not overwrite them.
 Starting a plan begins a new round, and the latest round is the active plan. The next
 workout is the first one not finished in that round, whatever the weekday. Finished
 workouts and sets belong to a round, so an earlier round never counts.
+
+The plan builder edits a draft (`src/lib/plans/draft.ts`) and saves the whole plan. It
+writes a repeating schedule out as separate weeks, and keeps the fields it does not show,
+such as notes and the plan's own exercises. The format needs a summary, level and licence
+that the builder does not ask for, so a new plan gets fixed values.
