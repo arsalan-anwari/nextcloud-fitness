@@ -15,7 +15,11 @@ crate-type = ["cdylib", "rlib"]
 tauri-build = "2.8"
 
 [dependencies]
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 tauri = "2.13"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+uuid = { version = "1", features = ["v4"] }
 
 [profile.release]
 codegen-units = 1
