@@ -4,10 +4,11 @@
   interface Props {
     side: Side;
     selected: readonly Area[];
+    secondary?: readonly Area[];
     onselect: (area: Area) => void;
   }
 
-  let { side, selected, onselect }: Props = $props();
+  let { side, selected, secondary = [], onselect }: Props = $props();
 
   const art = $derived(ARTWORK[side]);
 
@@ -31,7 +32,11 @@
         aria-pressed={selected.includes(area)}
         class={[
           "cursor-pointer stroke-transparent stroke-12 outline-none focus-visible:stroke-ink focus-visible:stroke-6",
-          selected.includes(area) ? "fill-accent" : "fill-ink-muted/45"
+          selected.includes(area)
+            ? "fill-accent"
+            : secondary.includes(area)
+              ? "fill-accent/45"
+              : "fill-ink-muted/45"
         ]}
         onclick={() => onselect(area)}
         onkeydown={(event) => onkeydown(event, area)}
