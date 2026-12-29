@@ -1,6 +1,7 @@
 mod account;
 mod db;
 mod goal;
+mod library;
 mod measurements;
 pub mod mhealth;
 mod nextcloud;
@@ -50,7 +51,11 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            app.manage(Mutex::new(db::open(&dir.join("fitness.db"))?));
+            let db = db::open(&dir.join("fitness.db"))?;
+            // Android's folder for files that stay out of the backup, which has a size limit
+            let library = dir.join("no_backup").join("library");
+            app.manage(library::Library::new(library, &db));
+            app.manage(Mutex::new(db));
             let device = app.state::<Arc<dyn Device>>().inner().clone();
             let agent = nextcloud::agent(!cfg!(debug_assertions));
             app.manage(account::Accounts::new(agent.clone(), device));
@@ -64,6 +69,7 @@ pub fn run() {
             account::sign_out,
             sync::sync_now,
             sync::sync_status,
+            sync::other_account,
             measurements::add_measurement,
             measurements::edit_measurement,
             measurements::delete_measurement,
@@ -82,6 +88,11 @@ pub fn run() {
             workouts::undo_set,
             workouts::change_item,
             workouts::finish_workout,
+            library::get_library,
+            library::preview_plan,
+            library::install_plan,
+            library::fetch_drawings,
+            library::get_drawing,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start nextcloud fitness");

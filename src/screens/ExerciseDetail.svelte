@@ -4,11 +4,12 @@
   import ExerciseDrawing from "../lib/exercises/ExerciseDrawing.svelte";
   import ExerciseVideo from "../lib/exercises/ExerciseVideo.svelte";
   import { capitalize, exercises, type Exercise } from "../lib/exercises/exercises";
+  import PlanDrawing from "../lib/plans/PlanDrawing.svelte";
   import Card from "../lib/ui/Card.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import type { PlanExercise } from "../lib/workouts";
 
-  let { id, planExercise }: { id: string; planExercise?: PlanExercise } = $props();
+  let { id, planExercise, planId }: { id: string; planExercise?: PlanExercise; planId?: string } = $props();
 
   type Details = Pick<Exercise, "id" | "name" | "primary_muscle" | "equipment"> & Partial<Exercise>;
 
@@ -28,7 +29,12 @@
 {/snippet}
 
 {#snippet drawing({ id, name }: Details)}
-  {#if shipped}<ExerciseDrawing {id} {name} class="mx-auto w-full max-w-72" />{/if}
+  {#if shipped}
+    <ExerciseDrawing {id} {name} class="mx-auto w-full max-w-72" />
+  {:else if planExercise && planId}
+    <PlanDrawing {planId} exercise={planExercise} class="mx-auto w-full max-w-72" />
+    <p class="text-sm text-ink-muted wrap-break-word">{planExercise.attribution}</p>
+  {/if}
 {/snippet}
 
 <Screen title={exercise?.name ?? "Exercise"} leave="back">

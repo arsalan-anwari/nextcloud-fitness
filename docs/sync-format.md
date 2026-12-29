@@ -72,6 +72,11 @@ Weights are in kg. A field without a value is left out.
   app goes by the fields.
 - The active round is the one with the latest `source_creation_date_time` of the round itself,
   its sets, also deleted ones, and its finished workouts.
+- A plan from the public library keeps its id from there, other plans have a UUID. The library plan
+  was edited when `changed_date_time` differs from `source_creation_date_time`. When a newer
+  `version` of it wins from such an edited one, the app keeps the edited one as a new plan. Its id
+  is a version 5 UUID, so every device makes the same one.
+- Drawings of a plan are not in these files.
 - A deleted plan comes back when such a time in one of its rounds is later than the deletion.
 - Only the goal with the latest change counts. If that one is deleted, there is no goal.
 

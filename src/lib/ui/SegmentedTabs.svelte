@@ -23,7 +23,7 @@
     {#each items as item (item.value)}
       <Tabs.Trigger
         value={item.value}
-        class="min-h-12 flex-1 rounded-control px-4 whitespace-nowrap -outline-offset-3 data-[state=active]:bg-accent data-[state=active]:font-semibold data-[state=active]:text-on-accent data-[state=active]:outline-on-accent"
+        class="min-h-12 flex-1 rounded-control px-2 whitespace-nowrap -outline-offset-3 data-[state=active]:bg-accent data-[state=active]:font-semibold data-[state=active]:text-on-accent data-[state=active]:outline-on-accent"
       >
         {item.label}
       </Tabs.Trigger>
