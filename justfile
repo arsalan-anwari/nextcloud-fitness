@@ -40,6 +40,11 @@ apk-debug:
 apk-install:
     {{ android }} 'adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk'
 
+# Run a Nextcloud for debug builds on the phone: http://127.0.0.1:8088, user test, password fitness-test-2026
+nextcloud-dev:
+    docker start fitness-nextcloud 2>/dev/null || docker run -d --name fitness-nextcloud --memory 1g -p 127.0.0.1:8088:80 -e SQLITE_DATABASE=nextcloud -e NEXTCLOUD_ADMIN_USER=test -e NEXTCLOUD_ADMIN_PASSWORD=fitness-test-2026 -e NEXTCLOUD_TRUSTED_DOMAINS=127.0.0.1:8088 nextcloud:apache
+    {{ android }} 'adb reverse tcp:8088 tcp:8088'
+
 # Build a test APK on GitHub from the pushed main branch
 apk:
     gh workflow run release.yml --ref main
