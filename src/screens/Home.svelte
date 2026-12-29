@@ -3,6 +3,7 @@
   import { recentChange } from "../lib/chart";
   import { currentGoal } from "../lib/currentGoal.svelte";
   import { formatDate, formatValue } from "../lib/format";
+  import { currentSync } from "../lib/currentSync.svelte";
   import { goalText, judge, verdictText } from "../lib/goal";
   import { history } from "../lib/history.svelte";
   import LoadFailed from "../lib/LoadFailed.svelte";
@@ -95,7 +96,16 @@
 
 <Screen title="Home">
   {#snippet actions()}
-    <IconButton icon="settings" label="Settings" onclick={() => nav.open(Settings, {})} />
+    <span class="relative">
+      <IconButton
+        icon="settings"
+        label={currentSync.needsUser ? "Settings, syncing stopped" : "Settings"}
+        onclick={() => nav.open(Settings, {})}
+      />
+      {#if currentSync.needsUser}
+        <span aria-hidden="true" class="pointer-events-none absolute top-2 right-2 size-3 rounded-full bg-accent"></span>
+      {/if}
+    </span>
   {/snippet}
   {#if planFailed}
     <LoadFailed what="plan" retry={loadPlan} />

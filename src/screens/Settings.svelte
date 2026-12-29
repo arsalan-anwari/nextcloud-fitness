@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { ACCOUNT_ERRORS, shortServer } from "../lib/account";
   import { currentAccount as account } from "../lib/currentAccount.svelte";
+  import { currentSync as sync } from "../lib/currentSync.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
   import { restTimer } from "../lib/rest/timer.svelte";
   import SigningIn from "../lib/SigningIn.svelte";
@@ -16,7 +17,8 @@
 
   let heading: HTMLElement;
   let asking = $state(false);
-  let signingOut = $state(false);
+  let asked = $state(false);
+  let announcement = $state("");
 
   onMount(account.load);
 
@@ -26,14 +28,24 @@
     if (document.activeElement === document.body) heading?.focus();
   }
 
-  async function signOut() {
-    signingOut = true;
-    await keepFocus(account.signOut);
-    signingOut = false;
+  function syncNow() {
+    if (sync.running || account.signingOut) return;
+    announcement = "";
+    asked = true;
+    sync.sync();
+  }
+
+  $effect(() => {
+    if (!asked || sync.running) return;
+    asked = false;
+    if (sync.last) announcement = [sync.problem, sync.text].filter(Boolean).join(". ");
+  });
+
+  function connectAgain(server: string) {
+    account.server = shortServer(server);
+    return keepFocus(async () => void account.connect());
   }
 </script>
-
-<svelte:document onvisibilitychange={account.load} />
 
 <Screen title="Settings" leave="back">
   <Card>
@@ -46,12 +58,35 @@
         <p>{account.status.displayName}</p>
         <p class="text-ink-muted">{shortServer(account.status.server)}</p>
       </div>
-      <Button secondary icon="signOut" disabled={signingOut} onclick={() => (asking = true)}>Sign out</Button>
+      <div class="text-sm">
+        {#if sync.error === "signedOut" && account.problem}
+          <p role="alert" class="font-semibold">{account.problem}</p>
+        {:else}
+          <p class={["empty:hidden", sync.needsUser ? "font-semibold" : "text-ink-muted"]}>{sync.problem}</p>
+        {/if}
+        <p class="text-ink-muted empty:hidden">{account.signingOut ? "Signing out..." : sync.text}</p>
+        <p class="text-ink-muted empty:hidden">{sync.skipped}</p>
+      </div>
+      <div class="flex flex-wrap gap-2 *:flex-1 *:basis-32 *:px-3">
+        {#if sync.error === "signedOut"}
+          {const { server } = account.status}
+          <Button icon="cloud" onclick={() => connectAgain(server)}>Connect</Button>
+        {:else}
+          <Button
+            icon="sync"
+            aria-disabled={sync.running || account.signingOut}
+            class="aria-disabled:opacity-50"
+            onclick={syncNow}>Sync now</Button
+          >
+        {/if}
+        <Button secondary icon="signOut" disabled={account.signingOut} onclick={() => (asking = true)}>Sign out</Button>
+      </div>
     {:else if account.status?.state === "signingIn"}
       <SigningIn oncancel={() => keepFocus(account.cancel)} />
     {:else if account.status}
       <Button icon="cloud" onclick={() => nav.open(Connect, {})}>Connect</Button>
     {/if}
+    <p role="status" class="sr-only">{announcement}</p>
   </Card>
   <Card>
     <h2 class="font-semibold">Rest timer</h2>
@@ -63,6 +98,6 @@
   </Card>
 </Screen>
 
-<ConfirmDialog title="Sign out?" confirm="Sign out" onconfirm={signOut} bind:open={asking}>
+<ConfirmDialog title="Sign out?" confirm="Sign out" onconfirm={() => keepFocus(account.signOut)} bind:open={asking}>
   <p>Your measurements stay on this phone.</p>
 </ConfirmDialog>

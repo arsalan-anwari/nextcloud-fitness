@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One page with all credits and licences, readable offline.
 - Icons on the buttons you use most.
 - Settings: connect your Nextcloud account by signing in in your browser, and sign out again.
+- Your measurements sync with your Nextcloud when you open the app and after every change.
+  Settings shows when that was last done.
 
 ### Changed
 - Much less text on every screen.

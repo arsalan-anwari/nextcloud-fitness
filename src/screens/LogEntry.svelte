@@ -20,6 +20,10 @@
   import Screen from "../lib/ui/Screen.svelte";
   import Switch from "../lib/ui/Switch.svelte";
 
+  // A sync must not change the values on the screen while the user is typing.
+  const opened = history.entries;
+  const entries = $derived(opened ?? history.entries);
+
   let now = $state(toDateTimeInput(new Date()));
   let chosenTime = $state<string | null>(null);
   let typed = $state<TypedValues>({});
@@ -28,7 +32,7 @@
   let problem = $state("");
   let saving = $state(false);
 
-  const lastWeight = $derived(history.entries?.weight?.at(-1));
+  const lastWeight = $derived(entries?.weight?.at(-1));
   const weight = $derived(typed.weight === undefined ? (lastWeight?.value ?? null) : typed.weight);
   const typedOther = $derived(METRIC_NAMES.some((metric) => metric !== "weight" && typed[metric] != null));
   const toSave = $derived(
@@ -38,7 +42,7 @@
   const updateNow = () => (now = toDateTimeInput(new Date()));
 
   function lastText(metric: Metric) {
-    const last = history.entries?.[metric]?.at(-1);
+    const last = entries?.[metric]?.at(-1);
     return last && `Last: ${formatValue(metric, last.value)}`;
   }
 

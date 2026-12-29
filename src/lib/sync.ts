@@ -41,3 +41,18 @@ export const onMeasurementsChanged = (callback: () => void) =>
 
 export const onSyncFinished = (callback: (status: SyncStatus) => void) =>
   listen<SyncStatus>("sync-finished", ({ payload }) => callback(payload));
+
+export const SYNC_ERRORS: Record<SyncError, string> = {
+  offline: "Offline",
+  certificate: "The server's certificate is not valid. Ask its administrator",
+  redirected: "This server has a new address. Sign out and connect to that one",
+  signedOut: "Nextcloud signed this phone out. Connect again",
+  forbidden: "The app may not use the Fitness folder. Check its permissions in Nextcloud",
+  locked: "The Fitness folder is in use. Try again later",
+  storageFull: "Your Nextcloud is full. Free up some space",
+  server: "The server has a problem. Try again later",
+  storage: "Something went wrong on this phone. Restart the app"
+};
+
+/** These stay until the user does something */
+export const NEEDS_USER: SyncError[] = ["certificate", "redirected", "signedOut", "forbidden", "storageFull"];

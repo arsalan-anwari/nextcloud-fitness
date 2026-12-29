@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { isTauri } from "@tauri-apps/api/core";
+  import { onMount, tick, untrack } from "svelte";
+  import { currentAccount } from "./lib/currentAccount.svelte";
+  import { currentSync } from "./lib/currentSync.svelte";
+  import { history } from "./lib/history.svelte";
   import { listenForBackButton } from "./lib/navigation/back";
   import { nav } from "./lib/navigation/nav.svelte";
+  import { onMeasurementsChanged } from "./lib/sync";
   import TabBar from "./lib/ui/TabBar.svelte";
   import Explore from "./screens/Explore.svelte";
   import Home from "./screens/Home.svelte";
@@ -10,7 +15,28 @@
   const roots = { explore: Explore, home: Home, plan: Plan };
   const Root = $derived(roots[nav.tab]);
 
+  const account = $derived(
+    currentAccount.status?.state === "signedIn" && !currentAccount.signingOut
+      ? `${currentAccount.status.server} ${currentAccount.status.userId}`
+      : null
+  );
+
   listenForBackButton();
+  if (isTauri()) onMeasurementsChanged(history.load).catch(console.error);
+
+  onMount(currentAccount.load);
+
+  $effect(() => {
+    const current = account;
+    untrack(() => currentSync.follow(current));
+  });
+
+  async function resume() {
+    if (document.visibilityState !== "visible") return;
+    history.load();
+    await currentAccount.load();
+    currentSync.sync();
+  }
 
   let main: HTMLElement;
   const shown = new WeakSet<object>();
@@ -27,6 +53,8 @@
     };
   }
 </script>
+
+<svelte:document onvisibilitychange={resume} />
 
 <div
   class="flex h-dvh flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
