@@ -25,8 +25,9 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             app.manage(Mutex::new(db::open(&dir.join("fitness.db"))?));
             let device = app.state::<Arc<dyn Device>>().inner().clone();
-            app.manage(account::Accounts::new(nextcloud::agent(true), device));
-            app.manage(sync::Syncer::new(nextcloud::agent(true)));
+            let agent = nextcloud::agent(!cfg!(debug_assertions));
+            app.manage(account::Accounts::new(agent.clone(), device));
+            app.manage(sync::Syncer::new(agent));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

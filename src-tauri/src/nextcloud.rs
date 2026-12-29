@@ -74,6 +74,11 @@ pub fn agent(https_only: bool) -> Agent {
         .new_agent()
 }
 
+/// The server of `just nextcloud-dev`, which has no certificate. Release builds refuse it.
+fn is_test_server(server: &Url) -> bool {
+    cfg!(debug_assertions) && server.scheme() == "http" && server.host_str() == Some("127.0.0.1")
+}
+
 /// The result ends in a slash, so relative paths can be joined to it.
 pub fn parse_server(address: &str) -> Result<Url, Error> {
     let address = address.trim();
@@ -83,7 +88,7 @@ pub fn parse_server(address: &str) -> Result<Url, Error> {
         Url::parse(&format!("https://{address}"))
     }
     .map_err(|_| Error::InvalidAddress)?;
-    if server.scheme() != "https" {
+    if server.scheme() != "https" && !is_test_server(&server) {
         return Err(Error::NotHttps);
     }
     if !server.username().is_empty() || server.password().is_some() {
@@ -235,6 +240,9 @@ mod tests {
     fn rejects_other_addresses() {
         for (address, error) in [
             ("http://example.com", Error::NotHttps),
+            ("http://127.0.0.1.example.com", Error::NotHttps),
+            ("http://localhost:8088", Error::NotHttps),
+            ("ftp://127.0.0.1", Error::NotHttps),
             ("HTTP://example.com", Error::NotHttps),
             ("ftp://example.com", Error::NotHttps),
             ("file:///etc/passwd", Error::NotHttps),
@@ -249,6 +257,12 @@ mod tests {
         ] {
             assert_eq!(parse_server(address), Err(error), "{address}");
         }
+    }
+
+    #[test]
+    fn only_debug_builds_accept_the_test_server() {
+        let allowed = parse_server("http://127.0.0.1:8088").is_ok();
+        assert_eq!(allowed, cfg!(debug_assertions));
     }
 
     #[test]
