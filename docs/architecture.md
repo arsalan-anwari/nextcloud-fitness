@@ -19,6 +19,14 @@ code goes in a Tauri plugin, not in the generated project.
 Every colour derives from `--accent` in `src/app.css`, and light or dark follows the
 system. The accent will come from the Android system palette, with a fixed fallback.
 
+## Navigation
+
+`src/lib/navigation` keeps a stack of sub screens per tab. A screen is a component in
+`src/screens` wrapped in `Screen` from the UI kit. `nav.open(Component, props)` shows it
+on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar, and
+`nav.back()` closes it. The screens below stay mounted, so they keep their state but do
+not load their data again by themselves.
+
 ## Sync
 
 Each device writes only to its own folder and reads all of them, so two devices never
