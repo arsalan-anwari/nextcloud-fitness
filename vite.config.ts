@@ -11,5 +11,7 @@ export default defineConfig({
     host: process.env.TAURI_DEV_HOST,
     watch: { ignored: ["**/src-tauri/**"] }
   },
-  build: { target: "esnext" }
+  build: { target: "esnext" },
+  // Vitest empties CSS files by default, and the contrast test reads app.css
+  test: { css: true }
 });

@@ -1,5 +1,6 @@
 # NixOS has no system-wide webkit headers, so native commands run in a nix-shell there
 native := if path_exists("/run/current-system/nixos-version") == "true" { "nix-shell -p pkg-config webkitgtk_4_1 gtk3 check-jsonschema --run" } else { "sh -c" }
+android := if path_exists("/run/current-system/nixos-version") == "true" { "nix-shell android-shell.nix --run" } else { "sh -c" }
 
 _default:
     @just --list --unsorted
@@ -30,6 +31,14 @@ ci: check test build
 # Build the frontend into dist/
 build:
     npm run build
+
+# Build a debug APK on this machine
+apk-debug:
+    {{ android }} 'npx tauri android init --skip-targets-install && cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/ && npx tauri android build --debug --apk --target aarch64'
+
+# Install the debug APK on a phone connected over USB
+apk-install:
+    {{ android }} 'adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk'
 
 # Build a test APK on GitHub from the pushed main branch
 apk:
