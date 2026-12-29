@@ -59,6 +59,10 @@ fixed in the dataset without an app release.
 An exercise `id` never changes once published, because plans and logs refer to it.
 Videos are single YouTube links from several channels, played in the YouTube player.
 
+`src/lib/body` holds the body map. `muscles.ts` maps every muscle name in the list to
+areas on the drawing; a name that lights up nothing, such as Cardio, maps to an empty
+list. A plan's own exercise can use a name that is not in the map.
+
 ## Plans
 
 The app reads `catalog.json`, then downloads a plan's `plan.json` and the files in its
