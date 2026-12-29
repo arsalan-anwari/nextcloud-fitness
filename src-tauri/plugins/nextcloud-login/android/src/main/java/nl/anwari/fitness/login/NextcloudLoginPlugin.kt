@@ -98,6 +98,7 @@ class NextcloudLoginPlugin(activity: Activity) : Plugin(activity) {
     }
 
     private fun decrypt(sealed: ByteArray): String? {
+        if (sealed.size < IV_BYTES + TAG_BITS / 8) return null
         val key = keys.getKey(KEY, null) ?: return null
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
