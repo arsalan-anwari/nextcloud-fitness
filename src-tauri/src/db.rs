@@ -100,6 +100,19 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (round_id, week, day, item)
     ) STRICT;
 ",
+    "
+    CREATE TABLE sync_state (account TEXT NOT NULL, last_success TEXT) STRICT;
+    CREATE TABLE sync_remote (
+        path TEXT PRIMARY KEY,
+        etag TEXT NOT NULL,
+        size INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE sync_upload (
+        id TEXT PRIMARY KEY,
+        changed_at TEXT NOT NULL,
+        path TEXT NOT NULL
+    ) STRICT;
+",
 ];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
@@ -182,6 +195,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, (82.4, 1));
+    }
+
+    #[test]
+    fn an_existing_database_gets_the_sync_tables_and_keeps_its_data() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &MIGRATIONS[..4]).unwrap();
+        db.execute_batch(
+            "INSERT INTO device (id) VALUES ('a');
+             INSERT INTO measurement (id, metric, value, measured_at, device_id)
+             VALUES ('m', 'weight', 82.4, '2026-12-29T08:00:00Z', 'a');
+             INSERT INTO goal (id, kind, target_kg, started_at, device_id)
+             VALUES ('g', 'cut', 75, '2026-12-29', 'a');",
+        )
+        .unwrap();
+
+        migrate(&mut db, MIGRATIONS).unwrap();
+        assert_eq!(version(&db), MIGRATIONS.len() as u32);
+        for table in ["sync_state", "sync_remote", "sync_upload"] {
+            let rows: u32 = db
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(rows, 0, "{table}");
+        }
+        let kept: (f64, String, u32) = db
+            .query_row(
+                "SELECT value, (SELECT id FROM device), (SELECT count(*) FROM goal)
+                 FROM measurement",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, (82.4, "a".into(), 1));
     }
 
     #[test]

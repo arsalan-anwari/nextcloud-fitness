@@ -1,0 +1,43 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+/** Matches Error in webdav.rs */
+export type SyncError =
+  /** No connection, or the server is down. Normal, the next sync tries again. */
+  | "offline"
+  | "certificate"
+  | "redirected"
+  /** No account on this phone, or the server does not accept the app password */
+  | "signedOut"
+  /** The server does not allow reading or writing the folder */
+  | "forbidden"
+  | "locked"
+  | "storageFull"
+  | "server"
+  /** The database or the account on this phone */
+  | "storage";
+
+export interface SyncStatus {
+  running: boolean;
+  /** In UTC, null when this account never synced */
+  lastSuccess: string | null;
+  /** Of the last sync, null when it succeeded */
+  lastError: SyncError | null;
+  /** Files that could not be read, or only in part */
+  skipped: number;
+}
+
+/**
+ * Resolves when the sync is done, also when it failed: see lastError. While one is running it
+ * resolves at once, and the running one goes on until the latest changes are uploaded.
+ */
+export const syncNow = () => invoke<SyncStatus>("sync_now");
+
+export const syncStatus = () => invoke<SyncStatus>("sync_status");
+
+/** Load the history again when this is called. Resolves to a function that stops listening. */
+export const onMeasurementsChanged = (callback: () => void) =>
+  listen("measurements-changed", callback);
+
+export const onSyncFinished = (callback: (status: SyncStatus) => void) =>
+  listen<SyncStatus>("sync-finished", ({ payload }) => callback(payload));

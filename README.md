@@ -30,6 +30,7 @@ just setup
 just dev      # in the browser at http://localhost:1420
 just check
 just test
+just test-sync # the sync against a real Nextcloud, needs Docker
 ```
 
 Run `just` to see every recipe. How the pieces fit together is described in

@@ -68,7 +68,7 @@ pub fn normalize_time(time: &str) -> Result<String> {
     Ok(OffsetDateTime::parse(time, &Rfc3339)?.format(&Rfc3339)?)
 }
 
-fn add(db: &Connection, metric: &str, value: f64, measured_at: &str) -> Result<String> {
+pub fn add(db: &Connection, metric: &str, value: f64, measured_at: &str) -> Result<String> {
     check_value(metric, value)?;
     let id = Uuid::new_v4().to_string();
     db.execute(
@@ -79,7 +79,7 @@ fn add(db: &Connection, metric: &str, value: f64, measured_at: &str) -> Result<S
     Ok(id)
 }
 
-fn edit(db: &Connection, id: &str, value: f64, measured_at: &str) -> Result<()> {
+pub fn edit(db: &Connection, id: &str, value: f64, measured_at: &str) -> Result<()> {
     let metric: String = db
         .query_row(
             "SELECT metric FROM measurement WHERE id = ?1 AND NOT deleted",
@@ -99,7 +99,7 @@ fn edit(db: &Connection, id: &str, value: f64, measured_at: &str) -> Result<()> 
     Ok(())
 }
 
-fn delete(db: &Connection, id: &str) -> Result<()> {
+pub fn delete(db: &Connection, id: &str) -> Result<()> {
     let deleted = db.execute(
         &format!(
             "UPDATE measurement SET deleted = 1, device_id = (SELECT id FROM device),
@@ -113,7 +113,7 @@ fn delete(db: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn list(db: &Connection) -> Result<Vec<Measurement>> {
+pub fn list(db: &Connection) -> Result<Vec<Measurement>> {
     let rows = db
         .prepare(
             "SELECT id, metric, value, measured_at FROM measurement

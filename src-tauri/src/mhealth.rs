@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 
+use rusqlite::Row;
 use serde_json::{Value, json, value::RawValue};
 use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 use uuid::Uuid;
@@ -9,6 +10,8 @@ use crate::measurements::{Result, check_value, normalize_time};
 const WEIGHT: [&str; 3] = ["omh", "body-weight", "3.0"];
 const BODY_FAT: [&str; 3] = ["omh", "body-fat-percentage", "2.0"];
 const CIRCUMFERENCE: [&str; 3] = ["nextcloud-fitness", "body-circumference", "1.0"];
+// After adding a folder, empty sync_remote in a migration, or known devices are not read again.
+pub const FOLDERS: [&str; 3] = [WEIGHT[1], BODY_FAT[1], CIRCUMFERENCE[1]];
 const SITES: [&str; 6] = ["waist", "hips", "chest", "upper_arm", "thigh", "neck"];
 
 /// One row of the measurement table
@@ -22,6 +25,31 @@ pub struct Entry {
     pub changed_at: String,
     pub deleted: bool,
     pub device_id: String,
+}
+
+impl Entry {
+    pub fn from_row(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get("id")?,
+            metric: row.get("metric")?,
+            value: row.get("value")?,
+            measured_at: row.get("measured_at")?,
+            created_at: row.get("created_at")?,
+            changed_at: row.get("changed_at")?,
+            deleted: row.get("deleted")?,
+            device_id: row.get("device_id")?,
+        })
+    }
+
+    /// Where the entry is in the folder of a device
+    pub fn file(&self) -> String {
+        let folder = match self.metric.as_str() {
+            "weight" => WEIGHT[1],
+            "body_fat" => BODY_FAT[1],
+            _ => CIRCUMFERENCE[1],
+        };
+        format!("{folder}/{:.7}.json", self.measured_at)
+    }
 }
 
 /// Orders two versions of the same entry, the greater one wins
@@ -334,20 +362,7 @@ mod tests {
         let mut query = db.prepare("SELECT * FROM measurement").unwrap();
         // A new column has to be added to Entry too, or syncing would lose it.
         assert_eq!(query.column_count(), 8);
-        let stored = query
-            .query_row([], |row| {
-                Ok(Entry {
-                    id: row.get("id")?,
-                    metric: row.get("metric")?,
-                    value: row.get("value")?,
-                    measured_at: row.get("measured_at")?,
-                    created_at: row.get("created_at")?,
-                    changed_at: row.get("changed_at")?,
-                    deleted: row.get("deleted")?,
-                    device_id: row.get("device_id")?,
-                })
-            })
-            .unwrap();
+        let stored = query.query_row([], Entry::from_row).unwrap();
         let point = to_data_point(&stored).unwrap();
         check_all_schemas(&point).unwrap();
         assert_eq!(from_data_point(&point).unwrap(), stored);

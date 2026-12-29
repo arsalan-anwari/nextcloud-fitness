@@ -67,6 +67,7 @@ pub fn agent(https_only: bool) -> Agent {
         .https_only(https_only)
         .max_redirects(0)
         .http_status_as_error(false)
+        .allow_non_standard_methods(true)
         .timeout_global(Some(Duration::from_secs(15)))
         .user_agent("nextcloud-fitness")
         .build()
@@ -155,28 +156,36 @@ pub fn revoke(agent: &Agent, credentials: &Credentials) -> bool {
 }
 
 pub fn signed<B>(request: RequestBuilder<B>, credentials: &Credentials) -> RequestBuilder<B> {
+    request
+        .header("Authorization", authorization(credentials))
+        .header("OCS-APIRequest", "true")
+}
+
+pub fn authorization(credentials: &Credentials) -> String {
     let Credentials {
         login_name,
         password,
         ..
     } = credentials;
     let login = BASE64_STANDARD.encode(format!("{login_name}:{}", password.0));
-    request
-        .header("Authorization", format!("Basic {login}"))
-        .header("OCS-APIRequest", "true")
+    format!("Basic {login}")
 }
 
 fn join(server: &Url, path: &str) -> String {
     format!("{server}{path}")
 }
 
-fn receive(result: Result<Response<Body>, ureq::Error>) -> Result<Response<Body>, Error> {
-    let response = result.map_err(|error| match error {
+pub fn failure(error: ureq::Error) -> Error {
+    match error {
         ureq::Error::Rustls(_) | ureq::Error::Tls(_) => Error::Certificate,
         // A failed TLS handshake, such as an unknown certificate
         ureq::Error::Io(error) if error.kind() == ErrorKind::InvalidData => Error::Certificate,
         _ => Error::Unreachable,
-    })?;
+    }
+}
+
+fn receive(result: Result<Response<Body>, ureq::Error>) -> Result<Response<Body>, Error> {
+    let response = result.map_err(failure)?;
     match response.status().as_u16() {
         401 => Err(Error::SignedOut),
         300..=399 => Err(Error::Redirected),
