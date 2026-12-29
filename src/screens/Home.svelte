@@ -6,6 +6,7 @@
   import { currentSync } from "../lib/currentSync.svelte";
   import { goalText, judge, verdictText } from "../lib/goal";
   import { history } from "../lib/history.svelte";
+  import { Loaded } from "../lib/loaded.svelte";
   import LoadFailed from "../lib/LoadFailed.svelte";
   import MeasurementChart from "../lib/MeasurementChart.svelte";
   import type { Metric } from "../lib/measurements";
@@ -18,15 +19,15 @@
   import ProgressBar from "../lib/ui/ProgressBar.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import StatTile from "../lib/ui/StatTile.svelte";
-  import { getActivePlan, type ActivePlan } from "../lib/workouts";
+  import { getActivePlan } from "../lib/workouts";
   import ActiveWorkout from "./ActiveWorkout.svelte";
   import Goal from "./Goal.svelte";
   import LogEntry from "./LogEntry.svelte";
   import Measurements from "./Measurements.svelte";
   import Settings from "./Settings.svelte";
 
-  let plan = $state.raw<ActivePlan | null>();
-  let planFailed = $state(false);
+  const activePlan = new Loaded(getActivePlan);
+  const plan = $derived(activePlan.value);
 
   const entries = $derived(history.entries);
   const hasEntries = $derived(entries !== null && Object.keys(entries).length > 0);
@@ -42,18 +43,9 @@
   });
 
   $effect(() => {
-    if (nav.stack.length === 0) loadPlan();
+    currentSync.workoutsVersion;
+    if (nav.stack.length === 0) activePlan.load();
   });
-
-  async function loadPlan() {
-    try {
-      plan = await getActivePlan();
-      planFailed = false;
-    } catch (error) {
-      console.error(error);
-      planFailed = true;
-    }
-  }
 
   const openGoal = () => nav.open(Goal, {});
 
@@ -107,8 +99,8 @@
       {/if}
     </span>
   {/snippet}
-  {#if planFailed}
-    <LoadFailed what="plan" retry={loadPlan} />
+  {#if activePlan.failed}
+    <LoadFailed what="plan" retry={activePlan.load} />
   {:else if plan}
     <Card>
       <div>

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { currentSync } from "./currentSync.svelte";
+import { change } from "./change";
 
 export type Metric =
   | "weight"
@@ -50,12 +50,6 @@ export function entriesToSave(
     return [{ metric: "weight" as Metric, value: lastWeight }, ...entries];
   }
   return entries.filter(({ metric }) => metric !== "weight" || weightChoice !== false);
-}
-
-async function change<T>(command: string, args: Record<string, unknown>) {
-  const result = await invoke<T>(command, args);
-  currentSync.soon();
-  return result;
 }
 
 export const addMeasurement = (entry: Omit<Measurement, "id">) =>

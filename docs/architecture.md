@@ -28,8 +28,9 @@ the app replaces `--accent` and `--on-accent` with it. Everywhere else the blue 
 `src/screens` wrapped in `Screen` from the UI kit. `nav.open(Component, props)` shows it
 on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar, and
 `nav.back()` closes it. The screens below stay mounted, so they keep their state but do
-not load their data again by themselves. Measurements are the exception: every screen
-reads the one copy in `src/lib/history.svelte.ts`, so call `history.load()` after a change.
+not load their data again by themselves. Measurements and the goal are the exception: every
+screen reads the one copy in `src/lib/history.svelte.ts` or `currentGoal.svelte.ts`, so call its
+`load()` after a change.
 
 ## Rest timer
 
@@ -138,9 +139,19 @@ never touches it.
 again.
 
 `src/lib/currentSync.svelte.ts` syncs when the app opens or comes back, after connecting, and a
-second after the last change made through `src/lib/measurements.ts`. `App.svelte` tells it which
-account is signed in. Until a sync with that account has finished, `sync_status` can still give the
-time of the account before it, so the screens do not show it.
+second after the last change. A new command that changes synced data has to go through `change` in
+`src/lib/change.ts`. Sets, skips, swaps and exercise settings wait ten seconds instead, because
+each sync uploads the whole month of workouts. A waiting change is synced at once when the app goes
+to the background. `App.svelte` tells it which account is signed in. Until a sync with that account
+has finished, `sync_status` can still give the time of the account before it, so the screens do not
+show it.
+
+`App.svelte` listens to the events, and also loads everything again when the app comes back, because
+Android can lose events. Plans and workouts have no shared copy: a screen that shows them loads
+again when `currentSync.workoutsVersion` goes up. The open workout merges what is new in
+`Session.refresh`, so typed values and the exercise on the screen stay. When it is not the current
+workout any more it says so, and its sets are still saved. The plan builder never reads a plan again.
+
 `just test-sync` runs the same tests against a real Nextcloud in Docker.
 
 ## Account

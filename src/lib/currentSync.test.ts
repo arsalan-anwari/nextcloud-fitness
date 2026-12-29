@@ -2,8 +2,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import rust from "../../src-tauri/src/webdav.rs?raw";
 import { CurrentSync, currentSync } from "./currentSync.svelte";
+import { deleteGoal, saveGoal } from "./goal";
 import { addMeasurement, deleteMeasurement, editMeasurement } from "./measurements";
 import { NEEDS_USER, SYNC_ERRORS, type SyncError, type SyncStatus } from "./sync";
+import {
+  changeItem,
+  deletePlan,
+  finishWorkout,
+  logSet,
+  saveExerciseSettings,
+  savePlan,
+  startPlan,
+  undoSet,
+  type Plan
+} from "./workouts";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -68,22 +80,59 @@ test("syncs when an account appears and never without one", async () => {
   expect([syncs(), sync.running, sync.text]).toEqual([1, false, "Synced 5 minutes ago"]);
 });
 
-test("every change to a measurement syncs, and quick ones together", async () => {
+const measuredAt = "2026-12-29T08:00:00Z";
+const workout = { roundId: "r", week: 1, day: 1 };
+const set = { ...workout, item: 0, exercise: "squat", reps: 8, seconds: null, weightKg: 40, doneAt: measuredAt };
+
+test.each<[string, number, () => Promise<unknown>]>([
+  ["add_measurement", 1000, () => addMeasurement({ metric: "weight", value: 82, measuredAt })],
+  ["edit_measurement", 1000, () => editMeasurement({ id: "1", value: 82, measuredAt })],
+  ["delete_measurement", 1000, () => deleteMeasurement("1")],
+  ["save_goal", 1000, () => saveGoal({ kind: "cut", targetKg: 78, weeklyRateKg: 0.5, startedAt: measuredAt })],
+  ["delete_goal", 1000, () => deleteGoal()],
+  ["save_plan", 1000, () => savePlan({} as Plan)],
+  ["delete_plan", 1000, () => deletePlan("1")],
+  ["start_plan", 1000, () => startPlan("1")],
+  ["finish_workout", 1000, () => finishWorkout(workout)],
+  ["log_set", 10_000, () => logSet(set)],
+  ["undo_set", 10_000, () => undoSet("1")],
+  ["change_item", 10_000, () => changeItem({ ...workout, item: 0, exercise: "squat", skipped: true })],
+  ["save_exercise_settings", 10_000, () => saveExerciseSettings("squat", { reps: 8, weightKg: null, restSeconds: null })]
+])("%s syncs after %i ms, and quick ones together", async (command, wait, change) => {
   currentSync.follow("a");
   await settle();
-  const measuredAt = "2026-12-29T08:00:00Z";
-  for (const change of [
-    () => addMeasurement({ metric: "weight", value: 82, measuredAt }),
-    () => editMeasurement({ id: "1", value: 82, measuredAt }),
-    () => deleteMeasurement("1")
-  ]) {
-    const before = syncs();
-    await change();
-    await change();
-    expect(syncs()).toBe(before);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(syncs()).toBe(before + 1);
-  }
+  await change();
+  await vi.advanceTimersByTimeAsync(wait - 1);
+  await change();
+  expect(vi.mocked(invoke).mock.lastCall![0]).toBe(command);
+  await vi.advanceTimersByTimeAsync(wait - 1);
+  expect(syncs()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(syncs()).toBe(2);
+});
+
+test("a set never delays a change that syncs soon, and is in the same sync", async () => {
+  const sync = await finished({});
+  sync.soon();
+  sync.soon(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(syncs()).toBe(2);
+  sync.soon(true);
+  sync.soon();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(syncs()).toBe(3);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(syncs()).toBe(3);
+});
+
+test("leaving the app syncs a waiting change at once, and only then", async () => {
+  const sync = await finished({});
+  sync.hurry();
+  expect(syncs()).toBe(1);
+  sync.soon(true);
+  sync.hurry();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(syncs()).toBe(2);
 });
 
 test("a change that failed does not sync", async () => {

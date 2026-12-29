@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { change } from "./change";
 import type { PlanSummary } from "./plans/catalog";
 
 /** Counted by reps or timed by seconds, never both */
@@ -108,27 +109,27 @@ export const getPlan = (id: string) => invoke<Plan>("get_plan", { id });
 
 /** Leave out the id to create a plan. Returns the id. */
 export const savePlan = (plan: Omit<Plan, "id"> & { id?: string }) =>
-  invoke<string>("save_plan", { plan });
+  change<string>("save_plan", { plan });
 
-export const deletePlan = (id: string) => invoke<void>("delete_plan", { id });
+export const deletePlan = (id: string) => change<void>("delete_plan", { id });
 
 /** Makes the plan active and starts it from the first workout */
-export const startPlan = (id: string) => invoke<void>("start_plan", { id });
+export const startPlan = (id: string) => change<void>("start_plan", { id });
 
 export const getActivePlan = () => invoke<ActivePlan | null>("get_active_plan");
 
 /** Replaces all three settings */
 export const saveExerciseSettings = (exercise: string, settings: ExerciseSettings) =>
-  invoke<void>("save_exercise_settings", { exercise, ...settings });
+  change<void>("save_exercise_settings", { exercise, ...settings }, true);
 
 export const logSet = (set: WorkoutRef & Omit<LoggedSet, "id">) =>
-  invoke<string>("log_set", { set });
+  change<string>("log_set", { set }, true);
 
-export const undoSet = (id: string) => invoke<void>("undo_set", { id });
+export const undoSet = (id: string) => change<void>("undo_set", { id }, true);
 
 /** Swaps or skips an exercise in this workout only. The planned exercise undoes a swap. */
-export const changeItem = (change: WorkoutRef & { item: number; exercise: string; skipped: boolean }) =>
-  invoke<WorkoutItem>("change_item", { change });
+export const changeItem = (item: WorkoutRef & { item: number; exercise: string; skipped: boolean }) =>
+  change<WorkoutItem>("change_item", { change: item }, true);
 
 export const finishWorkout = ({ roundId, week, day }: WorkoutRef) =>
-  invoke<void>("finish_workout", { roundId, week, day });
+  change<void>("finish_workout", { roundId, week, day });

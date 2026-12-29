@@ -6,7 +6,7 @@ vi.mock("./rest/timer.svelte", () => ({ restTimer: { start: vi.fn(), skip: vi.fn
 import { invoke } from "@tauri-apps/api/core";
 import { restTimer } from "./rest/timer.svelte";
 import { describeTarget, resumeAt, Session } from "./session.svelte";
-import type { LoggedSet, PlanItem, WorkoutItem } from "./workouts";
+import type { ActivePlan, LoggedSet, PlanItem, Workout, WorkoutItem } from "./workouts";
 
 const target = (exercise: string, rest: Partial<PlanItem> = {}): PlanItem => ({
   exercise,
@@ -206,4 +206,128 @@ test("a swapped exercise counts seconds when it is held, or the way it was logge
   expect(swapped("plank")).toBe(true);
   expect(swapped("push-up")).toBe(false);
   expect(swapped("push-up", logged("a", 0, { exercise: "push-up", reps: null, seconds: 30 }))).toBe(true);
+});
+
+/** What the database has now, after a sync */
+function now(workout: Partial<Workout> | null, rest: Partial<ActivePlan> = {}, days = 2) {
+  const active = workout && { week: 1, day: 2, name: "A", items: [], sets: [], ...workout };
+  answer.mockImplementation(async (command) => {
+    if (command === "get_active_plan") return { roundId: "round", planId: "p", workout: active, ...rest };
+    if (command === "get_plan") return { weeks: 2, schedule: [{ days: Array(days).fill({}) }] };
+    if (command === "log_set") return "mine";
+  });
+}
+const ids = (session: Session, index = 0) => session.rows[index].map((row) => row.setId);
+
+test("a set from another phone is done here, next to what the user is typing", async () => {
+  const session = start([item("squat"), item("row")]);
+  const [first, second] = session.rows[0];
+  first.count = "7";
+  now({ items: [item("squat"), item("row")], sets: [logged("other", 0)] });
+  await session.refresh();
+  expect(ids(session)).toEqual([null, "other"]);
+  expect([first.weight, first.count, session.rows[0][0] === first]).toEqual(["40", "7", true]);
+  expect(session.setOf(second)?.weightKg).toBe(42.5);
+  expect(restTimer.start).not.toHaveBeenCalled();
+
+  now({ items: [item("squat"), item("row")], sets: [logged("other", 0), logged("third", 0)] });
+  await session.refresh();
+  expect(ids(session)).toEqual([null, "other", "third"]);
+  expect(first.count).toBe("7");
+
+  now({ items: [item("squat"), item("row")], sets: [logged("third", 0)] });
+  await session.refresh();
+  expect(ids(session)).toEqual([null, "third"]);
+});
+
+test("a set from another phone does not take the row with the cursor", async () => {
+  const session = start([item("squat")]);
+  session.editing = session.rows[0][0];
+  now({ items: [item("squat")], sets: [logged("other", 0)] });
+  await session.refresh();
+  expect(ids(session)).toEqual([null, "other"]);
+});
+
+test("a skip and a swap from another phone show in place", async () => {
+  const session = start([item("squat"), item("row")]);
+  session.go(1);
+  session.rows[1][0].count = "7";
+  now({ items: [item("squat", { skipped: true }), item("crunch", { swappedFrom: "row" })] });
+  await session.refresh();
+  expect([session.index, session.items[0].skipped, session.item.target.exercise]).toEqual([1, true, "crunch"]);
+  expect([session.rows[1][0].count, session.notice]).toEqual([null, null]);
+});
+
+test("an answer from before a set was saved does not remove it", async () => {
+  const session = start([item("squat")]);
+  now({ items: [item("squat")], sets: [logged("mine", 0)] });
+  const old = Promise.withResolvers<unknown>();
+  answer.mockReturnValueOnce(old.promise);
+  const refreshing = session.refresh();
+  await session.toggle(session.rows[0][0]);
+  old.resolve({ roundId: "round", planId: "p", workout: { week: 1, day: 2, items: [item("squat")], sets: [] } });
+  await refreshing;
+  expect(ids(session)).toEqual(["mine", null]);
+});
+
+test("a change during a save is shown after it, and the set is there once", async () => {
+  const session = start([item("squat")]);
+  now({ items: [item("squat")], sets: [logged("mine", 0), logged("other", 0)] });
+  const saving = session.toggle(session.rows[0][0]);
+  await session.refresh();
+  await saving;
+  await vi.waitFor(() => expect(ids(session)).toEqual(["mine", "other"]));
+});
+
+test("an edited plan keeps the exercise on the screen where it is now", async () => {
+  const session = start([item("squat"), item("row")]);
+  session.go(1);
+  session.rows[1][0].count = "7";
+  now({ items: [item("plank"), item("squat"), item("row")] });
+  await session.refresh();
+  expect([session.index, session.item.target.exercise, session.rows[2][0].count]).toEqual([2, "row", "7"]);
+  expect([session.rows.length, session.problem]).toEqual([3, ""]);
+
+  now({ items: [item("squat", { target: target("squat", { sets: 1 }) })] });
+  await session.refresh();
+  expect([session.index, session.rows.length, session.rows[0].length]).toEqual([0, 1, 1]);
+  expect(session.problem).toBe("Row is no longer in your plan.");
+});
+
+test("says why this is not the current workout any more", async () => {
+  const session = start([item("squat")]);
+  const cases: [Partial<Workout> | null, Partial<ActivePlan>, number, string, boolean][] = [
+    [{ week: 2, day: 1 }, {}, 2, "Finished on your other phone", true],
+    [null, {}, 2, "Finished on your other phone", false],
+    [{ week: 1, day: 1 }, {}, 2, "Your plan has changed", true],
+    [{ week: 2, day: 1 }, {}, 1, "Your plan has changed", true],
+    [{ week: 1, day: 2 }, { roundId: "another" }, 2, "Stopped on your other phone", true]
+  ];
+  for (const [workout, rest, days, text, next] of cases) {
+    now(workout, rest, days);
+    await session.refresh();
+    expect(session.notice).toEqual({ text, next });
+  }
+  answer.mockResolvedValueOnce(null);
+  await session.refresh();
+  expect(session.notice).toEqual({ text: "Stopped on your other phone", next: false });
+  expect(session.item.target.exercise).toBe("squat");
+});
+
+test("the notice goes away when a set makes this the current workout again", async () => {
+  const session = start([item("squat")]);
+  now({}, { roundId: "another" });
+  await session.refresh();
+  now({ items: [item("squat")], sets: [logged("mine", 0)] });
+  await session.toggle(session.rows[0][0]);
+  await vi.waitFor(() => expect(session.notice).toBeNull());
+  expect(ids(session)).toEqual(["mine", null]);
+});
+
+test("finishing here gives no notice", async () => {
+  const session = start([item("squat")]);
+  now({ week: 2, day: 1 });
+  await session.finish();
+  await session.refresh();
+  expect(session.notice).toBeNull();
 });

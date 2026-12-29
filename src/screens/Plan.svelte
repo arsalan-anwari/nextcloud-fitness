@@ -1,6 +1,8 @@
 <script lang="ts">
   import { currentGoal } from "../lib/currentGoal.svelte";
+  import { currentSync } from "../lib/currentSync.svelte";
   import { goalText } from "../lib/goal";
+  import { Loaded } from "../lib/loaded.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
   import { planLength } from "../lib/plans/draft";
   import Badge from "../lib/ui/Badge.svelte";
@@ -8,41 +10,32 @@
   import Card from "../lib/ui/Card.svelte";
   import ListRow from "../lib/ui/ListRow.svelte";
   import Screen from "../lib/ui/Screen.svelte";
-  import { listPlans, type PlanOverview } from "../lib/workouts";
+  import { listPlans } from "../lib/workouts";
   import Goal from "./Goal.svelte";
   import Measurements from "./Measurements.svelte";
   import PlanBuilder from "./PlanBuilder.svelte";
   import PlanDetail from "./PlanDetail.svelte";
 
-  let plans = $state.raw<PlanOverview[]>();
-  let failed = $state(false);
+  const plans = new Loaded(listPlans);
 
   const open = (id: string) => nav.open(PlanDetail, { id });
 
-  async function load() {
-    try {
-      plans = await listPlans();
-      failed = false;
-    } catch {
-      failed = true;
-    }
-  }
-
   $effect(() => {
+    currentSync.workoutsVersion;
     if (nav.stack.length > 0) return;
-    load();
+    plans.load();
     currentGoal.load();
   });
 </script>
 
 <Screen title="Plan">
-  {#if failed}
+  {#if plans.failed}
     <p role="alert">Your plans could not be loaded.</p>
-    <Button secondary onclick={load}>Try again</Button>
-  {:else if plans}
-    {#if plans.length}
+    <Button secondary onclick={plans.load}>Try again</Button>
+  {:else if plans.value}
+    {#if plans.value.length}
       <ul class="flex flex-col gap-3">
-        {#each plans as plan (plan.id)}
+        {#each plans.value as plan (plan.id)}
           <li>
             <Card>
               <ListRow onclick={() => open(plan.id)}>
