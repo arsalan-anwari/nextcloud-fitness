@@ -74,7 +74,7 @@ export class Session {
   #ref;
   #planExercises;
 
-  constructor(roundId: string, workout: Workout, planExercises: PlanExercise[] = []) {
+  constructor(roundId: string, workout: Workout, planExercises: PlanExercise[] = [], readonly planId = "") {
     this.name = workout.name;
     this.#merge(workout);
     this.index = resumeAt(workout.items, workout.sets);
@@ -86,7 +86,7 @@ export class Session {
     const active = await getActivePlan();
     if (!active?.workout) throw new Error("there is no workout to do");
     const plan = await getPlan(active.planId);
-    return new Session(active.roundId, active.workout, plan.exercises);
+    return new Session(active.roundId, active.workout, plan.exercises, active.planId);
   }
 
   /** Shows what changed on another phone. The exercise on the screen and what the user typed stay. */

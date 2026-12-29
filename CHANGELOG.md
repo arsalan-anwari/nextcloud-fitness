@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Your measurements, plans, workouts and goal sync with your Nextcloud when you open the app and
   after every change. Settings shows when that was last done.
 - A set, skip or swap from your other phone shows up in the workout you have open.
+- Find plans: choose a ready-made plan by level, look through it and add it to your plans.
+- Update an added plan when a newer version is out. If you changed the plan, your version is kept as a
+  copy.
+- Drawings for exercises that come with a plan.
 
 ### Changed
 - Much less text on every screen.

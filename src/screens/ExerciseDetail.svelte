@@ -3,11 +3,12 @@
   import { MUSCLE_AREAS } from "../lib/body/muscles";
   import ExerciseDrawing from "../lib/exercises/ExerciseDrawing.svelte";
   import { capitalize, exercises, type Exercise } from "../lib/exercises/exercises";
+  import PlanDrawing from "../lib/plans/PlanDrawing.svelte";
   import Card from "../lib/ui/Card.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import type { PlanExercise } from "../lib/workouts";
 
-  let { id, planExercise }: { id: string; planExercise?: PlanExercise } = $props();
+  let { id, planExercise, planId }: { id: string; planExercise?: PlanExercise; planId?: string } = $props();
 
   type Details = Pick<Exercise, "id" | "name" | "primary_muscle" | "equipment"> & Partial<Exercise>;
 
@@ -30,6 +31,9 @@
   {#if exercise}
     {#if shipped}
       <ExerciseDrawing id={exercise.id} name={exercise.name} class="mx-auto w-full max-w-72" />
+    {:else if planExercise && planId}
+      <PlanDrawing {planId} exercise={planExercise} class="mx-auto w-full max-w-72" />
+      <p class="text-sm text-ink-muted wrap-break-word">{planExercise.attribution}</p>
     {/if}
     {#if exercise.description}<p>{exercise.description}</p>{/if}
     <Card>

@@ -227,6 +227,16 @@ A plan can define exercises the app does not ship, so new ones need no app relea
 The weights and reps a user sets are stored apart from the plan, so a plan update does
 not overwrite them.
 
+The screens use `src/lib/plans/library.ts` instead of the commands in `catalog.ts`. It refreshes the
+list and tries once more when a plan is newer than the saved list. After adding or updating a
+plan it raises `currentSync.workoutsVersion`, because the user can be on another screen by then.
+Only the "Find plans" screen refreshes the list, so an update badge appears after opening it.
+
+`PlanDrawing.svelte` shows the drawing of a plan's own exercise. When it is missing, for example
+because the plan came from another phone, showing it downloads the missing drawings. `ExerciseDrawing`
+uses the files only as a CSS mask, or as an `img` for a WebP. The credit of such a drawing shows on
+the exercise detail screen.
+
 Starting a plan begins a new round. The round that was trained in or started last, on any
 phone, is the active plan. The next
 workout is the first one not finished in that round, whatever the weekday. Finished

@@ -4,15 +4,31 @@
   let {
     id,
     name,
+    frames,
     still = false,
     class: className
-  }: { id: string; name: string; still?: boolean; class?: ClassValue } = $props();
+  }: {
+    id: string;
+    name: string;
+    /** Data URLs of a drawing that came with a plan */
+    frames?: string[];
+    still?: boolean;
+    class?: ClassValue;
+  } = $props();
+
+  const all = $derived(frames ?? ["start", "end"].map((pose) => `/exercise-drawings/${id}/${pose}.svg`));
+  const poses = $derived(still || all.length === 1 ? [all[0]] : [all[0], all[all.length - 1]]);
 </script>
 
 <div role="img" aria-label={name} class={className}>
   <div class="relative isolate aspect-square">
-    {#each still ? ["start"] : ["start", "end"] as pose (pose)}
-      <div class={["pose", !still && "fading"]} style:mask-image={`url("/exercise-drawings/${id}/${pose}.svg")`}></div>
+    {#each poses as pose}
+      {const fading = $derived(poses.length > 1 && "fading")}
+      {#if pose.startsWith("data:image/webp")}
+        <img src={pose} alt="" class={["pose size-full object-contain", fading]} />
+      {:else}
+        <div class={["pose line-art", fading]} style:mask-image={`url("${pose}")`}></div>
+      {/if}
     {/each}
   </div>
 </div>
@@ -21,10 +37,13 @@
   .pose {
     position: absolute;
     inset: 0;
-    background: currentColor;
-    mask-size: 100% 100%;
     /* adds the two opacities up, so lines both poses share do not dim halfway */
     mix-blend-mode: plus-lighter;
+  }
+
+  .line-art {
+    background: currentColor;
+    mask-size: 100% 100%;
   }
 
   .fading:last-child {

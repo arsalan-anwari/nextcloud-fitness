@@ -29,7 +29,7 @@ export interface PlanExercise {
 }
 
 /** The published plan format, see plan.schema.json in the fitness-plans dataset */
-export interface Plan extends Omit<PlanSummary, "path"> {
+export interface Plan extends PlanSummary {
   schema: 1;
   description?: string;
   goal?: "general" | "strength" | "gain" | "cut" | "endurance" | "mobility";

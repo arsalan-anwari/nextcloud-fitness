@@ -7,6 +7,7 @@
   import { Filters } from "../lib/exercises/filters.svelte";
   import LoadFailed from "../lib/LoadFailed.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
+  import PlanDrawing from "../lib/plans/PlanDrawing.svelte";
   import RestCard from "../lib/rest/RestCard.svelte";
   import { describeTarget, plural, Session } from "../lib/session.svelte";
   import Button from "../lib/ui/Button.svelte";
@@ -147,13 +148,18 @@
         <button
           type="button"
           class="flex min-h-12 w-full flex-col gap-3 rounded-control text-left active:opacity-80"
-          onclick={() => nav.open(ExerciseDetail, { id, planExercise })}
+          onclick={() => nav.open(ExerciseDetail, { id, planExercise, planId: session?.planId })}
         >
-          {#if shipped}
-            <span aria-hidden="true" class="mx-auto">
-              {#key id}<ExerciseDrawing {id} {name} class={session.rows[index].length > 3 ? "size-28" : "size-40"} />{/key}
-            </span>
-          {/if}
+          <span aria-hidden="true" class="mx-auto empty:hidden">
+            {#key id}
+              {const size = $derived(session.rows[index].length > 3 ? "size-28" : "size-40")}
+              {#if shipped}
+                <ExerciseDrawing {id} {name} class={size} />
+              {:else if planExercise}
+                <PlanDrawing planId={session.planId} exercise={planExercise} class={size} />
+              {/if}
+            {/key}
+          </span>
           <span class="flex w-full items-center justify-between gap-3">
             <span class="min-w-0 wrap-break-word">{name}</span>
             <Icon name="next" />
