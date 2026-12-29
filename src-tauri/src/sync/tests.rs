@@ -13,7 +13,12 @@ use std::{
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{db, goal, measurements, plan::tests::sample};
+use crate::{
+    db, goal,
+    library::tests::{Shelf, Shop, data_url},
+    measurements,
+    plan::tests::sample,
+};
 
 const USERS: [&str; 2] = ["two words", "me@example.com"];
 const PASSWORD: &str = "hunter2-app-password";
@@ -616,6 +621,106 @@ scenarios! {
     a_reinstall_during_a_workout_continues_it
     an_interrupted_workout_upload_leaves_the_old_file
     files_of_a_newer_version_are_left_alone
+    a_library_plan_on_two_phones
+    an_update_on_one_phone_keeps_the_edit_of_the_other
+    an_update_from_another_phone_keeps_the_running_round
+}
+
+fn a_library_plan_on_two_phones(server: &Server) {
+    let (a, b, shelf) = (Phone::new(), Phone::new(), Shelf::new());
+    let (shop_a, shop_b) = (Shop::new(&shelf), Shop::new(&shelf));
+    shelf.publish(1, "First", "<svg/>");
+    shop_a.install(&a.db).unwrap();
+    sync_all(server, &[&a, &b]);
+    shelf.requests();
+    assert_eq!(b.plans()[0]["title"], "First");
+    assert_eq!(
+        shop_b.drawing(&b.db, "sample"),
+        None,
+        "not in the Nextcloud"
+    );
+    assert_eq!(shop_b.fetch(&b.db), Ok(true));
+    assert_eq!(shelf.requests(), ["plans/sample/assets/my-row-1.svg"]);
+    let drawing = Some(vec![data_url("<svg/>")]);
+    assert_eq!(shop_b.drawing(&b.db, "sample"), drawing);
+    let files = server.folder().list(&a.id()).unwrap().unwrap();
+    assert_eq!(files.len(), 2, "its folder and plans");
+
+    shelf.publish(2, "Second", "<svg />");
+    shop_b.install(&b.db).unwrap();
+    sync_all(server, &[&b, &a]);
+    assert_eq!(a.plans().len(), 1, "nobody edited it");
+    assert_eq!(a.plans()[0]["title"], "Second");
+    assert_eq!(
+        (shop_a.fetch(&a.db), shop_a.fetch(&a.db)),
+        (Ok(true), Ok(false))
+    );
+}
+
+fn an_update_from_another_phone_keeps_the_running_round(server: &Server) {
+    let (a, b, shelf) = (Phone::new(), Phone::new(), Shelf::new());
+    let shop = Shop::new(&shelf);
+    shelf.publish(1, "First", "<svg/>");
+    shop.install(&a.db).unwrap();
+    sync_all(server, &[&a, &b]);
+    a.start("sample");
+    a.finish();
+    a.start("sample");
+    a.log(&a.place(), 8);
+    let round = a.active()["roundId"].clone();
+    shelf.publish(2, "Second", "<svg/>");
+    thread::sleep(Duration::from_millis(3));
+    shop.install(&b.db).unwrap();
+    sync_all(server, &[&b, &a]);
+    let active = a.active();
+    assert_eq!(
+        (&active["roundId"], &active["title"]),
+        (&round, &json!("Second"))
+    );
+    assert_eq!(a.reps(), [8]);
+}
+
+fn an_update_on_one_phone_keeps_the_edit_of_the_other(server: &Server) {
+    let (a, b, c, shelf) = (Phone::new(), Phone::new(), Phone::new(), Shelf::new());
+    let (shop_a, shop_b) = (Shop::new(&shelf), Shop::new(&shelf));
+    shelf.publish(1, "First", "<svg/>");
+    shop_a.install(&a.db).unwrap();
+    for phone in [&a, &b, &c] {
+        phone.sync(server);
+    }
+
+    a.save_plan("sample", "Mine");
+    a.sync(server);
+    c.sync(server);
+    shelf.publish(2, "Second", "<svg/>");
+    thread::sleep(Duration::from_millis(3));
+    shop_b.install(&b.db).unwrap();
+    let new = Phone::new();
+    for phone in [&b, &c, &a, &new, &b, &c, &a, &new] {
+        phone.sync(server);
+    }
+    for phone in [&a, &b, &c, &new] {
+        let plans = phone.plans();
+        let titles = plans.iter().map(|plan| plan["title"].as_str().unwrap());
+        assert_eq!(plans.len(), 2);
+        assert_eq!(
+            titles.collect::<BTreeSet<_>>(),
+            ["Mine (my version)", "Second"].into()
+        );
+    }
+
+    let copy = a
+        .plans()
+        .into_iter()
+        .find(|plan| plan["title"] != "Second")
+        .unwrap();
+    thread::sleep(Duration::from_millis(3));
+    workouts::delete(&a.db(), copy["id"].as_str().unwrap()).unwrap();
+    let newest = Phone::new();
+    for phone in [&a, &b, &c, &newest, &a] {
+        phone.sync(server);
+        assert_eq!(phone.plans().len(), 1, "it does not come back");
+    }
 }
 
 /// Until both phones have what the other one has
@@ -1766,4 +1871,24 @@ fn how_long_two_years_of_workouts_take() {
     println!("one more set: {:?}", start.elapsed());
     new.sync(&server);
     assert_eq!(new.everything(), phone.everything());
+}
+
+#[test]
+fn another_account_is_only_reported_when_there_is_data() {
+    let (first, mut second, phone) = (Server::small(), Server::small(), Phone::new());
+    second.user.id = "someone else".into();
+    let other = |server: &Server| {
+        find_other_account(&phone.db(), &server.credentials, &server.user).unwrap()
+    };
+    assert_eq!(other(&second), None, "never synced");
+    phone.sync(&first);
+    assert_eq!(other(&second), None, "no data");
+    let id = phone.add(80.0, "2026-12-01");
+    let account = OtherAccount {
+        server: first.credentials.server.to_string(),
+        user_id: "two words".into(),
+    };
+    assert_eq!((other(&first), other(&second)), (None, Some(account)));
+    phone.delete(&id);
+    assert_eq!(other(&second), None);
 }

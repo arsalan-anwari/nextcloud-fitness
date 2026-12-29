@@ -106,6 +106,57 @@ pub fn sync_status(syncer: State<Syncer>, db: Db) -> Result<Status, Error> {
     syncer.status(&db)
 }
 
+/// The account that this phone synced with before, when that is another one than now and there is
+/// data on this phone. A sync uploads all of it to the account of now, so ask first.
+#[tauri::command(async)]
+pub fn other_account(accounts: State<Accounts>, db: Db) -> Result<Option<OtherAccount>, Error> {
+    let (credentials, user) = accounts.credentials()?;
+    Ok(find_other_account(&lock(&db), &credentials, &user)?)
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherAccount {
+    server: String,
+    user_id: String,
+}
+
+fn find_other_account(
+    db: &Connection,
+    credentials: &Credentials,
+    user: &User,
+) -> rusqlite::Result<Option<OtherAccount>> {
+    let has_rows: Vec<_> = tables()
+        .map(|table| format!("EXISTS (SELECT 1 FROM {table} WHERE NOT deleted)"))
+        .collect();
+    let other: Option<String> = db
+        .query_row(
+            &format!(
+                "SELECT account FROM sync_state WHERE account != ?1 AND ({})",
+                has_rows.join(" OR ")
+            ),
+            [account_name(credentials, user)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(other.as_deref().and_then(|account| {
+        let (server, user_id) = account.split_once(' ')?;
+        Some(OtherAccount {
+            server: server.into(),
+            user_id: user_id.into(),
+        })
+    }))
+}
+
+fn account_name(credentials: &Credentials, user: &User) -> String {
+    format!("{} {}", credentials.server, user.id)
+}
+
+/// Every table that is synced
+fn tables() -> impl Iterator<Item = &'static str> {
+    KINDS.iter().map(|kind| kind.table).chain(["measurement"])
+}
+
 impl Syncer {
     pub fn new(agent: Agent) -> Self {
         Self {
@@ -180,7 +231,7 @@ impl Syncer {
             state.account = Some(String::new());
         }
         let (credentials, user) = account()?;
-        let account = format!("{} {}", credentials.server, user.id);
+        let account = account_name(&credentials, &user);
         self.state().account = Some(account.clone());
         let device = lock(db).query_row("SELECT id FROM device", [], |row| row.get(0))?;
         let mut round = Round {
@@ -247,7 +298,7 @@ impl Round<'_> {
              DELETE FROM sync_remote;
              DELETE FROM sync_upload;",
         )?;
-        for table in KINDS.iter().map(|kind| kind.table).chain(["measurement"]) {
+        for table in tables() {
             let take_over = format!("UPDATE {table} SET device_id = (SELECT id FROM device)");
             tx.execute(&take_over, [])?;
         }

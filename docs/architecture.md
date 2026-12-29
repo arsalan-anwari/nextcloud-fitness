@@ -218,10 +218,36 @@ list. A plan's own exercise can use a name that is not in the map.
 
 ## Plans
 
-The app reads `catalog.json`, then downloads a plan's `plan.json` and the files in its
-`assets` list. Downloaded files are untrusted: `src-tauri/src/plan.rs` applies the rules
-of the schema to every plan it stores, so change both together. Check the size and hash
-of each file, and never render a downloaded SVG as inline markup.
+`src-tauri/src/library.rs` reads the public plans from Hugging Face. The web view has no access
+to it: its own requests would name the phone model, and it can't check a redirect. A request
+only has the name of the app in it, no account or device id. `src/lib/plans/catalog.ts` has the
+functions for the screens. There are requests only when the user opens the library, looks at or
+installs a plan, or when drawings are missing.
+
+Downloaded files are untrusted:
+
+- Only `huggingface.co` is asked, and `*.hf.co` over https when it redirects to its CDN.
+- `plan.rs` applies the rules of the schema to every plan the app stores, so change both
+  together. The id and version must be those in the catalog.
+- JSON files may be 1 MiB, a drawing 5 MiB, and the drawings of a plan 50 MiB and 200 files.
+- A drawing is stored under its SHA-256, so no name from a server is used for a file.
+- `get_drawing` gives drawings as data URLs. Use them only in an `img` tag or a CSS mask: there
+  a browser runs no scripts in an SVG and loads nothing for it. Never render one as markup.
+
+A plan is saved after all its drawings, so a download that stops halfway installs nothing. The
+next start removes drawings that no plan uses. Those of a deleted plan stay for 30 days, because
+a sync can bring the plan back. They are in Android's `no_backup` folder, since a backup may not
+be larger than 25 MB. Synced plans have no drawings: `fetch_drawings` gets the missing ones from
+the library.
+
+An update replaces the plan, except that:
+
+- **A plan the user edited** is first kept as a separate plan, "(my version)". `created_at` and
+  `changed_at` of a library plan are equal until someone edits it, and both are synced.
+  `Record::own_copy` also does this when the update comes from another phone.
+- **A plan with workouts left in the active round** can't be updated. A set belongs to a week,
+  day and place in the plan, which can mean another exercise in the new version. An update from
+  another phone still arrives, and works like an edit: finished days and sets keep their place.
 
 A plan can define exercises the app does not ship, so new ones need no app release.
 The weights and reps a user sets are stored apart from the plan, so a plan update does
