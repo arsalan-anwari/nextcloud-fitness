@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ClassValue } from "svelte/elements";
   import { AREAS, ARTWORK, type Area, type Side } from "./artwork";
 
   interface Props {
@@ -6,9 +7,10 @@
     selected: readonly Area[];
     secondary?: readonly Area[];
     onselect: (area: Area) => void;
+    class?: ClassValue;
   }
 
-  let { side, selected, secondary = [], onselect }: Props = $props();
+  let { side, selected, secondary = [], onselect, class: className = "w-full" }: Props = $props();
 
   const art = $derived(ARTWORK[side]);
 
@@ -19,7 +21,7 @@
   }
 </script>
 
-<svg viewBox={art.viewBox} role="group" aria-label="Body, {side}" class="w-full">
+<svg viewBox={art.viewBox} role="group" aria-label="Body, {side}" class={className}>
   <path d={art.outline} class="fill-surface-raised stroke-ink-muted stroke-2" />
   <path d={art.rest} class="fill-[color-mix(in_oklab,var(--ink-muted)_20%,var(--surface-raised))]" />
   {#each AREAS as area (area)}

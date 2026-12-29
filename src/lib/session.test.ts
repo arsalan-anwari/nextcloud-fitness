@@ -191,13 +191,19 @@ test("a swap keeps the logged sets and starts the open ones again", async () => 
   );
   await session.change("crunch", false);
   expect(session.setOf(done)?.exercise).toBe("plank");
-  expect([open.weight, session.timed, session.suggestion.count]).toEqual([null, true, "30"]);
+  expect([open.weight, session.timed, session.suggestion.count]).toEqual([null, false, ""]);
 
-  session.timed = false;
-  expect(session.suggestion.count).toBe("");
   open.count = "15";
   answer.mockResolvedValueOnce("b");
   await session.toggle(open);
   expect(session.sets[1]).toMatchObject({ exercise: "crunch", reps: 15, seconds: null });
   expect(start(session.items, session.sets).timed).toBe(false);
+});
+
+test("a swapped exercise counts seconds when it is held, or the way it was logged last", () => {
+  const swapped = (exercise: string, last: LoggedSet | null = null) =>
+    start([item(exercise, { swappedFrom: "squat", last })]).timed;
+  expect(swapped("plank")).toBe(true);
+  expect(swapped("push-up")).toBe(false);
+  expect(swapped("push-up", logged("a", 0, { exercise: "push-up", reps: null, seconds: 30 }))).toBe(true);
 });

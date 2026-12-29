@@ -6,13 +6,12 @@
 
 {#if restTimer.secondsLeft > 0}
   <Card>
-    <p class="text-center text-ink-muted">Rest</p>
     <p role="timer" aria-label="Rest time left" class="text-center text-4xl font-bold tabular-nums">
       {formatRest(restTimer.secondsLeft)}
     </p>
     <div class="flex gap-2">
-      <Button secondary class="flex-1" onclick={() => restTimer.addTime()}>+15 s</Button>
-      <Button secondary class="flex-1" onclick={() => restTimer.skip()}>Skip</Button>
+      <Button secondary icon="plus" aria-label="Add 15 s" class="flex-1" onclick={() => restTimer.addTime()}>15 s</Button>
+      <Button secondary icon="skip" class="flex-1" onclick={() => restTimer.skip()}>Skip rest</Button>
     </div>
   </Card>
 {/if}

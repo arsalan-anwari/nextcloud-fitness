@@ -63,14 +63,14 @@
   const start = () =>
     run(async () => {
       await startPlan(id);
-      status = "Plan started. Your first workout is week 1, day 1.";
+      status = "Plan started";
       await load();
     }, "The plan could not be started. Try again.");
 
   const copy = (original: Plan) =>
     run(async () => {
       id = await savePlan({ ...original, id: undefined, version: 1, title: copyTitle(original.title) });
-      status = "Plan copied. You are now looking at the copy.";
+      status = "Plan copied";
     }, "The plan could not be copied. Try again.");
 
   const remove = () =>
@@ -89,20 +89,21 @@
       <p class="text-ink-muted">{planLength(shown.weeks, shown.days_per_week)}</p>
       {#if active}<Badge>Active</Badge>{/if}
     </div>
-    <Button disabled={busy} onclick={() => (running ? (starting = true) : start())}>
-      {active ? "Start again" : "Start plan"}
+    <Button icon="play" disabled={busy} onclick={() => (running ? (starting = true) : start())}>
+      {active ? "Start again" : "Start"}
     </Button>
-    <div class="grid grid-cols-3 gap-2">
+    <div class="flex flex-wrap gap-2 *:flex-1">
       <Button
         secondary
+        icon="edit"
         class="px-2!"
         disabled={busy}
         onclick={() => nav.openFullScreen(PlanBuilder, { plan: shown, active })}
       >
         Edit
       </Button>
-      <Button secondary class="px-2!" disabled={busy} onclick={() => copy(shown)}>Copy</Button>
-      <Button secondary class="px-2!" disabled={busy} onclick={() => (deleting = true)}>Delete</Button>
+      <Button secondary icon="copy" class="px-2!" disabled={busy} onclick={() => copy(shown)}>Copy</Button>
+      <Button secondary icon="delete" class="px-2!" disabled={busy} onclick={() => (deleting = true)}>Delete</Button>
     </div>
   {/if}
   <p role="status" class="empty:hidden">{status}</p>
@@ -140,8 +141,7 @@
 >
   {#if running}
     <p>
-      You have finished {running.done} of {running.total} workouts of {running.title}. Starting
-      {active ? "again" : "this plan"} stops that round and begins at week 1, day 1.
+      You have done {running.done} of {running.total} workouts of {running.title}. This ends that round.
     </p>
   {/if}
 </ConfirmDialog>

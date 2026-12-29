@@ -54,7 +54,7 @@
 </script>
 
 <div class="flex flex-col gap-1">
-  <label for={id}>{label}</label>
+  <label for={id} class="pb-1">{label}</label>
   <div class="flex gap-2">
     {#if step}
       <IconButton icon="minus" label="Decrease {label}" onclick={() => change(-step)} />

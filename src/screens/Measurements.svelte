@@ -73,14 +73,11 @@
       <MeasurementChart {metric} {entries} {range} />
     </SegmentedTabs>
   {:else if history.entries}
-    <p>No measurements yet. Log your weight or waist to see how it changes over time.</p>
+    <p class="text-ink-muted">No measurements yet</p>
   {/if}
-  <Button onclick={() => nav.openFullScreen(LogEntry, {})}>Log measurements</Button>
+  <Button icon="plus" onclick={() => nav.openFullScreen(LogEntry, {})}>Log</Button>
   {#if metric}
-    <div>
-      <h2 bind:this={entriesHeading} tabindex="-1" class="text-xl font-bold outline-none">Entries</h2>
-      <p class="text-ink-muted">Tap an entry to change or delete it.</p>
-    </div>
+    <h2 bind:this={entriesHeading} tabindex="-1" class="sr-only">Entries</h2>
     <div>
       {#each months as [month, items], index (`${metric} ${month}`)}
         <details

@@ -8,12 +8,15 @@
     leave,
     onleave = () => nav.back(),
     actions,
+    fill = false,
     children
   }: {
     title: string;
     leave?: "back" | "close";
     onleave?: () => void;
     actions?: Snippet;
+    /** Fits the content to the height of the screen, and only scrolls when that gets too low */
+    fill?: boolean;
     children: Snippet;
   } = $props();
 </script>
@@ -27,6 +30,6 @@
     {@render actions?.()}
   </div>
 </header>
-<div class="mx-auto flex max-w-md flex-col gap-4 px-4 pb-4">
+<div class={["mx-auto flex max-w-md flex-col gap-4 px-4 pb-4", fill && "h-[calc(100%-4rem)] min-h-104"]}>
   {@render children()}
 </div>

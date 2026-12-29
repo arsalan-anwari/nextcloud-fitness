@@ -118,11 +118,6 @@
           bind:value={() => kind, (value) => (chosenKind = value as GoalKind)}
         >
           <div class="flex flex-col gap-2">
-            <p class="text-ink-muted">
-              Your last weight is {formatValue("weight", weight)}, on {formatDate(last.time)}.
-              Choose a target
-              {#if kind === "maintain"}within 2% of it.{:else}{kind === "cut" ? "below" : "above"} it.{/if}
-            </p>
             <NumberField
               label="Target weight (kg)"
               step={0.5}
@@ -143,31 +138,29 @@
             <p role="status" class="empty:hidden">
               {#if rate !== null && rate > fast}
                 {#if kind === "cut"}
-                  This is faster than the usual advice for losing weight: 0.5 to 1 kg a week.
+                  Faster than the usual advice of 0.5 to 1 kg a week
                 {:else}
-                  This is faster than the usual advice for gaining: at your weight up to
-                  {formatValue("weight", fast, { maximumFractionDigits: 2 })} a week.
+                  Faster than the usual advice of up to
+                  {formatValue("weight", fast, { maximumFractionDigits: 2 })} a week
                 {/if}
               {/if}
             </p>
             {#if reach}
-              <p>At this rate you reach your target around {formatDate(reach)}.</p>
+              <p>Reached around {formatDate(reach)}</p>
             {/if}
           </div>
         </SegmentedTabs>
-        <div>
-          <DateTimeField
-            label="Started on"
-            max={now}
-            bind:value={() => start, (value) => (chosenStart = value)}
-          />
-          <p class="pt-1 text-sm text-ink-muted">Only weights from this day on count for the check.</p>
-        </div>
+        <DateTimeField
+          label="Start"
+          max={now}
+          bind:value={() => start, (value) => (chosenStart = value)}
+        />
         <p role="alert" class="font-semibold empty:hidden">{problem}</p>
-        <Button type="submit" disabled={saving}>Save</Button>
+        <Button type="submit" icon="check" disabled={saving}>Save</Button>
         {#if goal}
           <Button
             secondary
+            icon="delete"
             onclick={() => {
               removeProblem = "";
               removing = true;
@@ -176,8 +169,8 @@
         {/if}
       </form>
     {:else}
-      <p>Log your weight first. Your goal starts from there.</p>
-      <Button onclick={() => nav.openFullScreen(LogEntry, {})}>Log weight</Button>
+      <p>Log your weight first</p>
+      <Button icon="plus" onclick={() => nav.openFullScreen(LogEntry, {})}>Log weight</Button>
     {/if}
   {/if}
 </Screen>

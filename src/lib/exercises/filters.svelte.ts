@@ -9,6 +9,11 @@ export class Filters {
   difficulty = $state("");
   type = $state("");
 
+  /** Without the muscle, which shows on the body */
+  get count() {
+    return [this.search.trim(), this.equipment, this.difficulty, this.type].filter(Boolean).length;
+  }
+
   clear() {
     this.search = this.area = this.equipment = this.difficulty = this.type = "";
   }

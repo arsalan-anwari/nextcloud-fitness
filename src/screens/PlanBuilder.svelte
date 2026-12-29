@@ -30,7 +30,6 @@
   import Card from "../lib/ui/Card.svelte";
   import ConfirmDialog from "../lib/ui/ConfirmDialog.svelte";
   import Dialog from "../lib/ui/Dialog.svelte";
-  import Icon from "../lib/ui/Icon.svelte";
   import IconButton from "../lib/ui/IconButton.svelte";
   import Screen from "../lib/ui/Screen.svelte";
   import SegmentedTabs from "../lib/ui/SegmentedTabs.svelte";
@@ -98,7 +97,7 @@
   }
 
   function confirmRemoval(name: string, days: DraftDay[], remove: () => void) {
-    if (days.some((day) => day.items.length)) removing = { name, remove };
+    if (active || days.some((day) => day.items.length)) removing = { name, remove };
     else remove();
   }
 
@@ -172,21 +171,16 @@
 
 <Screen title={draft.title.trim() || "New plan"} leave="back" onleave={leave}>
   {#snippet actions()}
-    <Button disabled={saving} onclick={save}>Save</Button>
+    <Button icon="check" class="px-4!" disabled={saving} onclick={save}>Save</Button>
   {/snippet}
 
   {#if failed}<p role="alert" class="font-semibold">Your plan could not be saved. Try again.</p>{/if}
-  {#if active}
-    <p class="text-sm text-ink-muted">
-      You are doing this plan now. Finished workouts count by their place, so if you remove a finished
-      day or week, the next one counts as finished.
-    </p>
-  {/if}
   <div class="flex flex-col gap-1">
-    <label for="plan-name">Plan name</label>
     <input
       id="plan-name"
       type="text"
+      aria-label="Plan name"
+      placeholder="Plan name"
       autocomplete="off"
       maxlength={MAX_TITLE}
       bind:value={draft.title}
@@ -208,27 +202,33 @@
         <div class="flex flex-wrap gap-2 text-sm *:flex-1 *:whitespace-nowrap">
           <Button
             secondary
+            icon="copy"
             class="px-1!"
+            aria-label="Copy week"
             disabled={draft.weeks.length >= MAX_WEEKS}
             onclick={() => addWeek(copyWeek(shown))}
           >
-            Copy week
+            Copy
           </Button>
           <Button
             secondary
+            icon="plus"
             class="px-1!"
+            aria-label="Add week"
             disabled={draft.weeks.length >= MAX_WEEKS}
             onclick={() => addWeek(newWeek())}
           >
-            Add week
+            Add
           </Button>
           <Button
             secondary
+            icon="delete"
             class="px-1!"
+            aria-label="Remove week"
             disabled={draft.weeks.length === 1}
             onclick={() => confirmRemoval(`week ${Number(week) + 1}`, shown.days, () => removeWeek(Number(week)))}
           >
-            Remove week
+            Remove
           </Button>
         </div>
         {#each shown.days as day, dayIndex (day.key)}
@@ -239,15 +239,16 @@
               </h2>
               <Button
                 secondary
+                icon="copy"
                 class="px-4!"
                 aria-label="Copy day {dayIndex + 1}"
                 disabled={shown.days.length >= MAX_DAYS}
                 onclick={() => addDay(copyDay(day))}
               >
-                Copy day
+                Copy
               </Button>
               <IconButton
-                icon="close"
+                icon="delete"
                 label="Remove day {dayIndex + 1}"
                 disabled={shown.days.length === 1}
                 onclick={() => confirmRemoval(`day ${dayIndex + 1}`, [day], () => removeDay(dayIndex))}
@@ -257,7 +258,7 @@
               type="text"
               autocomplete="off"
               aria-label="Name of day {dayIndex + 1}"
-              placeholder="Name, such as Push"
+              placeholder="Day name"
               maxlength={MAX_DAY_NAME}
               bind:value={day.name}
               class="field"
@@ -305,17 +306,19 @@
             {/if}
             <Button
               secondary
+              icon="plus"
               id="{day.key}-add"
               aria-describedby="{day.key}-add-problem"
               onclick={() => addExercise(day)}
             >
-              <Icon name="plus" />
               Add exercise
             </Button>
             {@render problem(`${day.key}-add`)}
           </section>
         {/each}
-        <Button secondary disabled={shown.days.length >= MAX_DAYS} onclick={() => addDay(newDay())}>Add day</Button>
+        <Button secondary icon="plus" disabled={shown.days.length >= MAX_DAYS} onclick={() => addDay(newDay())}>
+          Add day
+        </Button>
       </div>
     </SegmentedTabs>
   </div>
@@ -338,7 +341,10 @@
   onconfirm={() => removing?.remove()}
   bind:open={() => removing !== null, (open) => { if (!open) removing = null; }}
 >
-  <p>Its exercises are removed too.</p>
+  <p>
+    Its exercises are removed too.
+    {#if active}If you already did it, the next one counts as done.{/if}
+  </p>
 </ConfirmDialog>
 
 <ConfirmDialog

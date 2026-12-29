@@ -37,8 +37,8 @@
 
 <form onsubmit={save} class="flex flex-col gap-4">
   <MeasurementField {metric} step={0.1} required bind:value />
-  <DateTimeField label="Date and time" max={toDateTimeInput(new Date())} bind:value={time} />
+  <DateTimeField label="Date and time" hideLabel max={toDateTimeInput(new Date())} bind:value={time} />
   <p role="alert" class="font-semibold empty:hidden">{problem}</p>
-  <Button type="submit">Save</Button>
-  <Button secondary onclick={remove}>Delete</Button>
+  <Button type="submit" icon="check">Save</Button>
+  <Button secondary icon="delete" onclick={remove}>Delete</Button>
 </form>

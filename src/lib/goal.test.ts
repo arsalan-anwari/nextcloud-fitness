@@ -121,6 +121,6 @@ test("texts name the goal and the direction", () => {
   expect(goalText(cut)).toBe("Goal: cut to 78 kg");
   expect(goalText(maintain)).toBe("Goal: maintain 82 kg");
   expect(goalText(null)).toBe("Set a goal");
-  expect(verdictText(cut, "wrong-way", [], NOW).title).toBe("Your weight is going up, not down");
-  expect(verdictText(gain, "wrong-way", [], NOW).title).toBe("Your weight is going down, not up");
+  expect(verdictText(cut, "wrong-way", [], NOW).title).toBe("Weight is going up, not down");
+  expect(verdictText(gain, "wrong-way", [], NOW).title).toBe("Weight is going down, not up");
 });
