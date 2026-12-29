@@ -28,7 +28,8 @@ the app replaces `--accent` and `--on-accent` with it. Everywhere else the blue 
 `src/screens` wrapped in `Screen` from the UI kit. `nav.open(Component, props)` shows it
 on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar, and
 `nav.back()` closes it. The screens below stay mounted, so they keep their state but do
-not load their data again by themselves.
+not load their data again by themselves. Measurements are the exception: every screen
+reads the one copy in `src/lib/history.svelte.ts`, so call `history.load()` after a change.
 
 ## Sync
 
