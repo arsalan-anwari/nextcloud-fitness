@@ -22,6 +22,14 @@ system. On Android 12 and newer the `system-accent` plugin reads the system pale
 the app replaces `--accent` and `--on-accent` with it. Everywhere else the blue in
 `src/app.css` stays.
 
+## Navigation
+
+`src/lib/navigation` keeps a stack of sub screens per tab. A screen is a component in
+`src/screens` wrapped in `Screen` from the UI kit. `nav.open(Component, props)` shows it
+on top of the tab, `nav.openFullScreen(Component, props)` also hides the tab bar, and
+`nav.back()` closes it. The screens below stay mounted, so they keep their state but do
+not load their data again by themselves.
+
 ## Sync
 
 Each device writes only to its own folder and reads all of them, so two devices never
@@ -61,6 +69,15 @@ fixed in the dataset without an app release.
 
 An exercise `id` never changes once published, because plans and logs refer to it.
 Videos are single YouTube links from several channels, played in the YouTube player.
+
+A drawing is two SVGs in `public/exercise-drawings/<id>/`, `start.svg` and `end.svg`.
+`ExerciseDrawing.svelte` fades between them as CSS masks, so they take the theme colour.
+A still drawing uses the same image for both. An exercise that is not in the imported
+source needs its own drawing in the same style: 512 x 512, one white path each.
+
+`src/lib/body` holds the body map. `muscles.ts` maps every muscle name in the list to
+areas on the drawing; a name that lights up nothing, such as Cardio, maps to an empty
+list. A plan's own exercise can use a name that is not in the map.
 
 ## Plans
 

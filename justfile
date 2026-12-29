@@ -67,6 +67,11 @@ validate:
 catalog: validate
     jq -s '{schema: 1, plans: map({id, version, title, summary, level, weeks, days_per_week, path: "plans/\(.id)/plan.json"})}' data/plans/*/plan.json > data/catalog.json
 
+# Refresh the shipped exercise list from data/ and import its drawings
+exercises:
+    cp data/exercises.json src/lib/exercises/exercises.json
+    scripts/import-drawings.sh
+
 # Upload the plans and exercises to Hugging Face
 [confirm("Publish data/ to the public Hugging Face dataset? [y/N]")]
 publish: catalog

@@ -54,6 +54,10 @@ it into `data/`, then use `just validate` and `just catalog`. This needs
 hf download arsalan-anwari/fitness-plans --repo-type dataset --local-dir data
 ```
 
+The app ships a copy of the exercise list and two drawings per exercise, the start and end
+pose. After changing `data/exercises.json`, run `just exercises` to refresh both. This
+needs `curl` and `jq`.
+
 ## Releasing
 
 1. Set the version in `package.json` and add its entry to `CHANGELOG.md`.
@@ -62,6 +66,9 @@ hf download arsalan-anwari/fitness-plans --repo-type dataset --local-dir data
 
 ## License
 
-[Apache 2.0](LICENSE). Plans in the library are CC BY-SA 4.0.
+[Apache 2.0](LICENSE). Plans in the library are CC BY-SA 4.0. The exercise
+drawings are CC BY-SA 4.0 too, see their
+[attribution](public/exercise-drawings/ATTRIBUTION.md). The body map artwork is
+[MIT](public/licenses/react-native-body-highlighter.txt).
 
 This is an independent project, not affiliated with or endorsed by Nextcloud GmbH.
