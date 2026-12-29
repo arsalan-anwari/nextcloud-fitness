@@ -84,8 +84,24 @@ An edit or deletion of an entry made on another device goes into the editing dev
 own folder. When folders disagree about an entry, the latest change wins.
 [sync-format.md](sync-format.md) has the exact rule and the format for other apps.
 
-Login uses Nextcloud Login Flow v2 in the system browser. The app password must be
-stored encrypted with a key from the Android Keystore, never in SQLite or a log.
+## Account
+
+`src-tauri/src/account.rs` signs in with Nextcloud Login Flow v2: it opens the system
+browser and polls the server until the user has signed in there. `nextcloud.rs` holds the
+requests. It only talks https and never follows a redirect, and the browser page and poll
+address must be on the server the user entered.
+
+The `nextcloud-login` plugin keeps the account and app password in one file, encrypted with
+an Android Keystore key that is new for every save. The file is left out of backups. When it
+cannot be decrypted, the app is signed out. The password is stored as soon as the server
+gives it, before the user id is known. Without a user id the account counts as signed out,
+and the next `account_status` removes it.
+
+`Accounts::credentials` gives Rust code the server, login and user id. WebDAV paths need the
+user id, because the login name can be an e-mail address. The password never goes to the web
+view, SQLite or a log. Errors are fixed kinds without text from the server.
+
+There is no login screen yet. `src/lib/account.ts` has the functions for it.
 
 ## Goal
 

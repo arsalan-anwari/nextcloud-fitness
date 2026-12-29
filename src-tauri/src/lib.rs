@@ -1,26 +1,36 @@
+mod account;
 mod db;
 mod goal;
 mod measurements;
 pub mod mhealth;
+mod nextcloud;
 mod plan;
 mod workouts;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
+use tauri_plugin_nextcloud_login::Device;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_nextcloud_login::init())
         .plugin(tauri_plugin_rest_timer::init())
         .plugin(tauri_plugin_system_accent::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(Mutex::new(db::open(&dir.join("fitness.db"))?));
+            let device = app.state::<Arc<dyn Device>>().inner().clone();
+            app.manage(account::Accounts::new(nextcloud::agent(true), device));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            account::account_status,
+            account::start_login,
+            account::cancel_login,
+            account::sign_out,
             measurements::add_measurement,
             measurements::edit_measurement,
             measurements::delete_measurement,
