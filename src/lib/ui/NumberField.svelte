@@ -55,7 +55,7 @@
 
 <div class="flex flex-col gap-1">
   <label for={id} class="pb-1">{label}</label>
-  <div class="flex gap-2">
+  <div class="flex items-center gap-[8px]">
     {#if step}
       <IconButton icon="minus" label="Decrease {label}" onclick={() => change(-step)} />
     {/if}
@@ -73,7 +73,7 @@
       onblur={leave}
       oninvalid={() => (left = true)}
       {@attach (node) => node.setCustomValidity(problem)}
-      class={["field", step && "text-center text-xl font-semibold"]}
+      class={["field", step && "px-0! text-center text-xl font-semibold"]}
     />
     {#if step}
       <IconButton icon="plus" label="Increase {label}" onclick={() => change(step)} />

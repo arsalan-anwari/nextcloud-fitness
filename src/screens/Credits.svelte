@@ -87,6 +87,7 @@
 {/snippet}
 
 <Screen title="Credits and licences" leave="back">
+  <p>This app gives general information, not medical advice.</p>
   {#each CREDITS as { title, by, licence: name, addresses, file } (title)}
     <section>
       <h2 class="text-lg font-bold">{title}</h2>

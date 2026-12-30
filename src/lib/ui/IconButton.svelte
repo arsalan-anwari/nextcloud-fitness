@@ -9,7 +9,7 @@
 <Button.Root
   type="button"
   aria-label={label}
-  class="grid size-12 shrink-0 place-items-center rounded-control active:bg-surface-raised disabled:opacity-50"
+  class="grid size-[48px] shrink-0 place-items-center rounded-control active:bg-surface-raised disabled:opacity-50"
   {...rest}
 >
   <Icon name={icon} />

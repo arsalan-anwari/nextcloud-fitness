@@ -80,7 +80,7 @@
       <ListRow onclick={() => nav.open(Measurements, {})}>Weight</ListRow>
     </h2>
     <MeasurementChart metric="weight" entries={weights} range="quarter" />
-    {#if hasEntries && goal === null}
+    {#if goal === null}
       <ListRow onclick={openGoal}><span class="font-semibold">{goalText(goal)}</span></ListRow>
     {/if}
   </Card>

@@ -16,10 +16,10 @@
         type="button"
         aria-current={nav.tab === id ? "page" : undefined}
         onclick={() => nav.select(id)}
-        class="group flex min-h-16 flex-1 flex-col items-center justify-center gap-1 rounded-control text-sm text-ink-muted -outline-offset-3 aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+        class="group flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-control text-sm text-ink-muted -outline-offset-3 aria-[current=page]:font-semibold aria-[current=page]:text-ink"
       >
         <span
-          class="rounded-full px-5 py-0.5 group-aria-[current=page]:bg-accent group-aria-[current=page]:text-on-accent"
+          class="flex w-16 max-w-full justify-center rounded-full py-0.5 group-aria-[current=page]:bg-accent group-aria-[current=page]:text-on-accent"
         >
           <Icon name={id} />
         </span>
