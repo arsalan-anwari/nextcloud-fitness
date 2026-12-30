@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import { exercises } from "../exercises/exercises";
 import type { Plan, PlanItem } from "../workouts";
 import {
-  copyDay,
   copyTitle,
   copyWeek,
   emptyPlan,
@@ -10,6 +9,10 @@ import {
   itemProblem,
   move,
   newItem,
+  newWorkout,
+  nextLetter,
+  planDay,
+  removeWorkout,
   summarize,
   toDraft,
   toItem,
@@ -41,8 +44,13 @@ const library: Plan = {
   license: "CC-BY-4.0",
   author: "Someone",
   schedule: [
-    { days: [{ name: "Push", items: [bench, plank] }, { name: "Day 2", items: [plank] }] },
-    { days: [{ name: "Pull", items: [plank] }] }
+    {
+      days: [
+        { name: "Push", letter: "A", weekday: 5, items: [bench, plank] },
+        { name: "Workout B", letter: "B", weekday: 2, items: [plank] }
+      ]
+    },
+    { days: [{ name: "Pull", letter: "C", weekday: 1, items: [plank] }] }
   ]
 };
 
@@ -66,7 +74,10 @@ function brokenRules(plan: NewPlan) {
   range("schedule", schedule.length, 1, Infinity);
   for (const { days } of schedule) {
     range("days", days.length, 1, 7);
-    for (const { name, items } of days) {
+    if (new Set(days.map(({ weekday }) => weekday)).size < days.length) broken.push("one weekday twice");
+    for (const { name, letter, weekday, items } of days) {
+      range("weekday", weekday, 1, 7);
+      if (!/^[A-Z]$/.test(letter)) broken.push(`letter: ${letter}`);
       range("day name", [...name].length, 1, 40);
       range("items", items.length, 1, Infinity);
       for (const item of items) {
@@ -89,18 +100,21 @@ test("a built 4 week plan passes the rules in plan.rs", () => {
   const draft = toDraft(emptyPlan);
   draft.title = "  Mine ";
   const [week] = draft.weeks;
-  week.days[0].name = "Push";
-  week.days[0].items = exercises.map(newItem);
-  week.days.push(copyDay(week.days[0]));
-  week.days[1].name = " ";
+  week.workouts[0].name = "Push";
+  week.workouts[0].items = exercises.map(newItem);
+  week.workouts.push({ ...newWorkout(nextLetter(week)), name: " ", items: [newItem(exercises[0])] });
+  planDay(week, 4, "B");
+  planDay(week, 6, "A");
   for (let i = 0; i < 3; i++) draft.weeks.push(copyWeek(week));
-  draft.weeks[3].days.pop();
+  planDay(draft.weeks[3], 6, null);
 
   expect(findProblems(draft)).toEqual([]);
   const plan = toPlan(emptyPlan, draft);
   expect(brokenRules(plan)).toEqual([]);
-  expect(plan).toMatchObject({ title: "Mine", weeks: 4, days_per_week: 2 });
-  expect(plan.schedule[0].days.map(({ name }) => name)).toEqual(["Push", "Day 2"]);
+  expect(plan).toMatchObject({ title: "Mine", weeks: 4, days_per_week: 3 });
+  const days = plan.schedule.map((week) => week.days.map(({ name, letter, weekday }) => `${name} ${letter}${weekday}`));
+  expect(days[0]).toEqual(["Push A1", "Workout B B4", "Push A6"]);
+  expect(days[3]).toEqual(["Push A1", "Workout B B4"]);
   expect(brokenRules({ ...plan, title: "" })).toEqual(["title: 0"]);
 });
 
@@ -112,18 +126,32 @@ test("editing keeps what the builder does not show and writes out repeated weeks
   });
 });
 
-test("a copied day or week is separate from the original", () => {
-  const { weeks } = toDraft(library);
-  const day = copyDay(weeks[0].days[0]);
-  const week = copyWeek(weeks[0]);
-  day.items[0].sets = 9;
-  week.days[0].items[0].sets = 9;
-  week.days[0].items.pop();
-  week.days.pop();
+test("a workout can be on several days and moves without losing its place", () => {
+  const [week] = toDraft(library).weeks;
+  expect(week.workouts.map(({ letter, name }) => [letter, name])).toEqual([["A", "Push"], ["B", ""]]);
+  planDay(week, 5, "B");
+  planDay(week, 7, "A");
+  expect(week.days).toEqual([
+    { weekday: 5, letter: "B" },
+    { weekday: 2, letter: "B" },
+    { weekday: 7, letter: "A" }
+  ]);
+  planDay(week, 1, null);
+  removeWorkout(week, week.workouts[1]);
+  expect([week.days, week.workouts.length, nextLetter(week)]).toEqual([[{ weekday: 7, letter: "A" }], 1, "B"]);
+});
 
-  expect(weeks[0].days.map(({ items }) => items.map(({ sets }) => sets))).toEqual([[3, 2], [2]]);
-  const original = weeks[0].days[0];
-  const keys = [original, day, week.days[0]].flatMap(({ key, items }) => [key, ...items.map((item) => item.key)]);
+test("a copied week is separate from the original", () => {
+  const { weeks } = toDraft(library);
+  const week = copyWeek(weeks[0]);
+  week.workouts[0].items[0].sets = 9;
+  week.workouts[0].items.pop();
+  week.workouts.pop();
+  week.days[0].weekday = 7;
+
+  expect(weeks[0].workouts.map(({ items }) => items.map(({ sets }) => sets))).toEqual([[3, 2], [2]]);
+  expect(weeks[0].days[0].weekday).toBe(5);
+  const keys = [weeks[0].workouts[0], week.workouts[0]].flatMap(({ key, items }) => [key, ...items.map((item) => item.key)]);
   expect(new Set(keys).size).toBe(keys.length);
 });
 
@@ -154,12 +182,14 @@ test("the same lowest and highest reps is one number", () => {
 test("problems point to the place to fix", () => {
   const draft = toDraft(library);
   draft.title = " ";
-  draft.weeks[1].days[0].items = [];
-  const [item] = draft.weeks[2].days[1].items;
+  draft.weeks[1].workouts[0].items = [];
+  planDay(draft.weeks[0], 2, null);
+  const [item] = draft.weeks[2].workouts[1].items;
   item.from = 50;
   expect(findProblems(draft)).toEqual([
     { target: "plan-name", message: "Give your plan a name" },
-    { target: `${draft.weeks[1].days[0].key}-add`, week: 1, message: "Add an exercise to this day" },
+    { target: `${draft.weeks[0].key}-days`, week: 0, message: "Put workout B on a day" },
+    { target: `${draft.weeks[1].workouts[0].key}-add`, week: 1, message: "Add an exercise to this workout" },
     { target: item.key, week: 2, message: "Enter 50 or more as the highest seconds" }
   ]);
   for (const field of ["sets", "from", "rest"]) expect(itemProblem({ ...item, to: null, [field]: null })).not.toBe("");

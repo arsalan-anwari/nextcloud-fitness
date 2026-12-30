@@ -3,28 +3,31 @@
   import { Filters } from "../lib/exercises/filters.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
   import {
-    copyDay,
     copyWeek,
     emptyPlan,
     exerciseName,
     findProblems,
     itemProblem,
     MAX_DAY_NAME,
-    MAX_DAYS,
     MAX_TITLE,
     MAX_WEEKS,
     move,
-    newDay,
     newItem,
     newWeek,
+    newWorkout,
+    nextLetter,
+    planDay,
+    removeWorkout,
     summarize,
     toDraft,
     toItem,
     toPlan,
-    type DraftDay,
     type DraftItem,
-    type DraftWeek
+    type DraftWeek,
+    type DraftWorkout
   } from "../lib/plans/draft";
+  import { byWeekday, WEEKDAYS, weekdayName, workoutTitle } from "../lib/plans/week";
+  import WeekStrip from "../lib/plans/WeekStrip.svelte";
   import ItemEditor from "../lib/plans/ItemEditor.svelte";
   import Button from "../lib/ui/Button.svelte";
   import Card from "../lib/ui/Card.svelte";
@@ -47,7 +50,8 @@
   const before = written();
 
   let week = $state("0");
-  let editing = $state<{ day: DraftDay; item: DraftItem } | null>(null);
+  let editing = $state<{ workout: DraftWorkout; item: DraftItem } | null>(null);
+  let picking = $state<number | null>(null);
   let removing = $state.raw<{ name: string; remove: () => void } | null>(null);
   let leaving = $state(false);
   let saving = $state(false);
@@ -84,46 +88,57 @@
     status = `Week ${index + 1} removed`;
   }
 
-  function addDay(added: DraftDay) {
-    shown.days.push(added);
-    status = `Day ${shown.days.length} added`;
+  function addWorkout() {
+    const added = newWorkout(nextLetter(shown));
+    shown.workouts.push(added);
+    status = `${workoutTitle(added.letter)} added`;
     focus(added.key);
   }
 
-  function removeDay(index: number) {
-    shown.days.splice(index, 1);
-    status = `Day ${index + 1} removed`;
-    focus(shown.days[Math.min(index, shown.days.length - 1)].key);
+  function remove(workout: DraftWorkout) {
+    removeWorkout(shown, workout);
+    status = `${workoutTitle(workout.letter)} removed`;
+    focus(shown.workouts[0].key);
   }
 
-  function confirmRemoval(name: string, days: DraftDay[], remove: () => void) {
-    if (active || days.some((day) => day.items.length)) removing = { name, remove };
+  function pick(weekday: number, letter: string | null) {
+    planDay(shown, weekday, letter);
+    picking = null;
+  }
+
+  function daysOf({ letter }: DraftWorkout) {
+    const days = shown.days.filter((day) => day.letter === letter).sort(byWeekday);
+    return days.map(({ weekday }) => weekdayName(weekday)).join(", ") || "Not on a day yet";
+  }
+
+  function confirmRemoval(name: string, workouts: DraftWorkout[], remove: () => void) {
+    if (active || workouts.some(({ items }) => items.length)) removing = { name, remove };
     else remove();
   }
 
-  function addExercise(day: DraftDay) {
+  function addExercise(workout: DraftWorkout) {
     filters.search = "";
     nav.open(ExercisePicker, {
       filters,
       onpick(exercise) {
-        day.items.push(newItem(exercise));
+        workout.items.push(newItem(exercise));
         status = `${exercise.name} added`;
         nav.back();
       }
     });
   }
 
-  function removeExercise({ day, item }: { day: DraftDay; item: DraftItem }) {
+  function removeExercise({ workout, item }: { workout: DraftWorkout; item: DraftItem }) {
     editing = null;
-    day.items.splice(day.items.indexOf(item), 1);
+    workout.items.splice(workout.items.indexOf(item), 1);
     status = `${nameOf(item)} removed`;
-    focus(`${day.key}-add`);
+    focus(`${workout.key}-add`);
   }
 
-  async function moveExercise(event: Event & { currentTarget: HTMLElement }, day: DraftDay, from: number, to: number) {
+  async function moveExercise(event: Event & { currentTarget: HTMLElement }, { items }: DraftWorkout, from: number, to: number) {
     const button = event.currentTarget;
-    status = `${nameOf(day.items[from])} is now number ${to + 1} of ${day.items.length}`;
-    move(day.items, from, to);
+    status = `${nameOf(items[from])} is now number ${to + 1} of ${items.length}`;
+    move(items, from, to);
     await tick();
     const usable = button.matches(":disabled") ? button.parentElement?.querySelector("button:enabled") : button;
     (usable as HTMLElement | null)?.focus();
@@ -157,7 +172,7 @@
   // The Android back button arrives as Escape, and cancelling it keeps this screen open.
   function keepOpen(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented || nav.stack.length !== depth) return;
-    if (editing || removing || leaving || (!saving && written() === before)) return;
+    if (editing || picking || removing || leaving || (!saving && written() === before)) return;
     event.preventDefault();
     leave();
   }
@@ -226,46 +241,43 @@
             class="px-1!"
             aria-label="Remove week"
             disabled={draft.weeks.length === 1}
-            onclick={() => confirmRemoval(`week ${Number(week) + 1}`, shown.days, () => removeWeek(Number(week)))}
+            onclick={() => confirmRemoval(`week ${Number(week) + 1}`, shown.workouts, () => removeWeek(Number(week)))}
           >
             Remove
           </Button>
         </div>
-        {#each shown.days as day, dayIndex (day.key)}
-          <section aria-labelledby={day.key} class="flex flex-col gap-3">
+        <div id="{shown.key}-days" tabindex="-1" class="flex scroll-mt-20 flex-col gap-2 outline-none">
+          <p class="text-sm text-ink-muted">Tap a day to choose its workout</p>
+          <WeekStrip days={shown.days} onpick={(weekday) => (picking = weekday)} />
+          {@render problem(`${shown.key}-days`)}
+        </div>
+        {#each shown.workouts as workout (workout.key)}
+          {const title = $derived(workoutTitle(workout.letter))}
+          <section aria-labelledby={workout.key} class="flex flex-col gap-3">
             <div class="flex items-center gap-1">
-              <h2 id={day.key} tabindex="-1" class="flex-1 scroll-mt-20 text-lg font-bold outline-none">
-                Day {dayIndex + 1}
-              </h2>
-              <Button
-                secondary
-                icon="copy"
-                class="px-4!"
-                aria-label="Copy day {dayIndex + 1}"
-                disabled={shown.days.length >= MAX_DAYS}
-                onclick={() => addDay(copyDay(day))}
-              >
-                Copy
-              </Button>
+              <div class="flex-1">
+                <h2 id={workout.key} tabindex="-1" class="scroll-mt-20 text-lg font-bold outline-none">{title}</h2>
+                <p class="text-sm text-ink-muted">{daysOf(workout)}</p>
+              </div>
               <IconButton
                 icon="delete"
-                label="Remove day {dayIndex + 1}"
-                disabled={shown.days.length === 1}
-                onclick={() => confirmRemoval(`day ${dayIndex + 1}`, [day], () => removeDay(dayIndex))}
+                label="Remove {title}"
+                disabled={shown.workouts.length === 1}
+                onclick={() => confirmRemoval(title, [workout], () => remove(workout))}
               />
             </div>
             <input
               type="text"
               autocomplete="off"
-              aria-label="Name of day {dayIndex + 1}"
-              placeholder="Day name"
+              aria-label="Name of {title}"
+              placeholder="Name, such as Push"
               maxlength={MAX_DAY_NAME}
-              bind:value={day.name}
+              bind:value={workout.name}
               class="field"
             />
-            {#if day.items.length}
+            {#if workout.items.length}
               <ul class="flex flex-col gap-3">
-                {#each day.items as item, index (item.key)}
+                {#each workout.items as item, index (item.key)}
                   {const wrong = $derived(itemProblem(item))}
                   <li>
                     <Card>
@@ -273,7 +285,7 @@
                         <button
                           id={item.key}
                           type="button"
-                          onclick={() => (editing = { day, item })}
+                          onclick={() => (editing = { workout, item })}
                           class="flex min-h-12 min-w-0 flex-1 flex-col justify-center rounded-control text-left active:opacity-80"
                         >
                           <span class="font-semibold wrap-break-word">
@@ -289,13 +301,13 @@
                             icon="up"
                             label="Move {nameOf(item)} up"
                             disabled={index === 0}
-                            onclick={(event) => moveExercise(event, day, index, index - 1)}
+                            onclick={(event) => moveExercise(event, workout, index, index - 1)}
                           />
                           <IconButton
                             icon="down"
                             label="Move {nameOf(item)} down"
-                            disabled={index === day.items.length - 1}
-                            onclick={(event) => moveExercise(event, day, index, index + 1)}
+                            disabled={index === workout.items.length - 1}
+                            onclick={(event) => moveExercise(event, workout, index, index + 1)}
                           />
                         </div>
                       </div>
@@ -307,17 +319,17 @@
             <Button
               secondary
               icon="plus"
-              id="{day.key}-add"
-              aria-describedby="{day.key}-add-problem"
-              onclick={() => addExercise(day)}
+              id="{workout.key}-add"
+              aria-describedby="{workout.key}-add-problem"
+              onclick={() => addExercise(workout)}
             >
               Add exercise
             </Button>
-            {@render problem(`${day.key}-add`)}
+            {@render problem(`${workout.key}-add`)}
           </section>
         {/each}
-        <Button secondary icon="plus" disabled={shown.days.length >= MAX_DAYS} onclick={() => addDay(newDay())}>
-          Add day
+        <Button secondary icon="plus" disabled={shown.workouts.length >= WEEKDAYS.length} onclick={addWorkout}>
+          Add workout {nextLetter(shown)}
         </Button>
       </div>
     </SegmentedTabs>
@@ -332,6 +344,24 @@
   {#if editing}
     {const edited = untrack(() => editing!)}
     <ItemEditor bind:item={edited.item} ondone={() => (editing = null)} onremove={() => removeExercise(edited)} />
+  {/if}
+</Dialog>
+
+<Dialog
+  title={weekdayName(picking ?? 1)}
+  bind:open={() => picking !== null, (open) => { if (!open) picking = null; }}
+>
+  {#if picking !== null}
+    {const weekday = $derived(picking)}
+    {const now = $derived(shown.days.find((day) => day.weekday === weekday)?.letter ?? null)}
+    {#each [...shown.workouts.map(({ letter }) => letter), null] as letter}
+      <Button secondary={letter !== now} aria-pressed={letter === now} onclick={() => pick(weekday, letter)}>
+        {letter ? workoutTitle(letter) : "Rest"}
+      </Button>
+    {/each}
+    {#if active && now}
+      <p class="text-sm text-ink-muted">If you already did it, Rest makes the next one count as done.</p>
+    {/if}
   {/if}
 </Dialog>
 

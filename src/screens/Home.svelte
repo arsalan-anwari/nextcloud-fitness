@@ -10,6 +10,9 @@
   import LoadFailed from "../lib/LoadFailed.svelte";
   import MeasurementChart from "../lib/MeasurementChart.svelte";
   import type { Metric } from "../lib/measurements";
+  import { describeToday, workoutName } from "../lib/plans/week";
+  import WeekStrip from "../lib/plans/WeekStrip.svelte";
+  import { plural } from "../lib/session.svelte";
   import { nav } from "../lib/navigation/nav.svelte";
   import Button from "../lib/ui/Button.svelte";
   import Card from "../lib/ui/Card.svelte";
@@ -47,6 +50,11 @@
     if (nav.stack.length === 0) activePlan.load();
   });
 
+  // Another day can have started while the app was in the background.
+  function refresh() {
+    if (document.visibilityState === "visible" && nav.stack.length === 0) activePlan.load();
+  }
+
   const openGoal = () => nav.open(Goal, {});
 
   function weightTile() {
@@ -69,6 +77,8 @@
     };
   }
 </script>
+
+<svelte:document onvisibilitychange={refresh} />
 
 {#snippet logButton()}
   <Button icon="plus" onclick={() => nav.openFullScreen(LogEntry, {})}>Log weight</Button>
@@ -102,20 +112,31 @@
   {#if activePlan.failed}
     <LoadFailed what="plan" retry={activePlan.load} />
   {:else if plan}
+    {const { workout } = $derived(plan)}
+    {const { title, next, now } = $derived(describeToday(plan))}
     <Card>
+      <p class="text-sm text-ink-muted wrap-break-word">
+        {plan.title}{#if workout}, week {plan.week} of {plan.weeks}{/if}
+      </p>
+      {#if workout}<WeekStrip days={plan.days} today={plan.today} />{/if}
       <div>
-        <p class="text-sm text-ink-muted wrap-break-word">
-          {plan.title}{#if plan.workout}, week {plan.workout.week} of {plan.weeks}{/if}
-        </p>
-        <h2 class="text-xl font-bold wrap-break-word">{plan.workout?.name ?? "Plan finished"}</h2>
+        {#if workout}<p class="text-sm text-ink-muted">Today</p>{/if}
+        <h2 class="text-xl font-bold">{title}</h2>
+        {#if workout && now}
+          <p class="text-sm text-ink-muted wrap-break-word">
+            {[workoutName(workout.name), plural(workout.items.length, "exercise")].filter(Boolean).join(", ")}
+          </p>
+        {:else if next}
+          <p>{next}</p>
+        {/if}
       </div>
       <div class="flex items-center gap-3">
         <div class="flex-1"><ProgressBar label="Workouts done" value={plan.done} max={plan.total} /></div>
         <span aria-hidden="true" class="text-sm text-ink-muted tabular-nums">{plan.done} / {plan.total}</span>
       </div>
-      {#if plan.workout}
-        <Button icon="play" onclick={() => nav.openFullScreen(ActiveWorkout, {})}>
-          {plan.workout.sets.length ? "Continue" : "Start"}
+      {#if workout}
+        <Button secondary={!now} icon="play" onclick={() => nav.openFullScreen(ActiveWorkout, {})}>
+          {workout.sets.length ? "Continue" : now ? "Start" : "Do it today"}
         </Button>
       {/if}
     </Card>

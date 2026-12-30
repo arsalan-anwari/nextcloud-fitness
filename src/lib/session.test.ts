@@ -44,8 +44,9 @@ const plank = target("plank", {
   per_side: true,
   rest_seconds: 0
 });
+const planned = { letter: "A", weekday: 2, inDays: 0, busy: false };
 const start = (items: WorkoutItem[], sets: LoggedSet[] = []) =>
-  new Session("round", { week: 1, day: 2, name: "A", items, sets });
+  new Session("round", { ...planned, week: 1, day: 2, name: "A", items, sets });
 const answer = vi.mocked(invoke);
 
 beforeEach(() => {
@@ -210,9 +211,9 @@ test("a swapped exercise counts seconds when it is held, or the way it was logge
 
 /** What the database has now, after a sync */
 function now(workout: Partial<Workout> | null, rest: Partial<ActivePlan> = {}, days = 2) {
-  const active = workout && { week: 1, day: 2, name: "A", items: [], sets: [], ...workout };
+  const active = workout && { ...planned, week: 1, day: 2, name: "A", items: [], sets: [], ...workout };
   answer.mockImplementation(async (command) => {
-    if (command === "get_active_plan") return { roundId: "round", planId: "p", workout: active, ...rest };
+    if (command === "get_active_plan") return { roundId: "round", planId: "p", workout: active, finished: [], ...rest };
     if (command === "get_plan") return { weeks: 2, schedule: [{ days: Array(days).fill({}) }] };
     if (command === "log_set") return "mine";
   });
@@ -297,10 +298,10 @@ test("an edited plan keeps the exercise on the screen where it is now", async ()
 test("says why this is not the current workout any more", async () => {
   const session = start([item("squat")]);
   const cases: [Partial<Workout> | null, Partial<ActivePlan>, number, string, boolean][] = [
-    [{ week: 2, day: 1 }, {}, 2, "Finished on your other phone", true],
-    [null, {}, 2, "Finished on your other phone", false],
-    [{ week: 1, day: 1 }, {}, 2, "Your plan has changed", true],
-    [{ week: 2, day: 1 }, {}, 1, "Your plan has changed", true],
+    [{ week: 2, day: 1 }, { finished: [[1, 2]] }, 2, "Finished on your other phone", true],
+    [{ week: 2, day: 1, inDays: 3 }, { finished: [[1, 2]] }, 2, "Finished on your other phone", false],
+    [null, { finished: [[1, 2]] }, 2, "Finished on your other phone", false],
+    [{ week: 2, day: 1 }, { finished: [[1, 1]] }, 1, "Your plan has changed", true],
     [{ week: 1, day: 2 }, { roundId: "another" }, 2, "Stopped on your other phone", true]
   ];
   for (const [workout, rest, days, text, next] of cases) {
@@ -312,6 +313,13 @@ test("says why this is not the current workout any more", async () => {
   await session.refresh();
   expect(session.notice).toEqual({ text: "Stopped on your other phone", next: false });
   expect(session.item.target.exercise).toBe("squat");
+});
+
+test("another day does not take this workout away", async () => {
+  const session = start([item("squat")]);
+  now({ week: 2, day: 1 });
+  await session.refresh();
+  expect([session.notice, session.item.target.exercise]).toEqual([null, "squat"]);
 });
 
 test("the notice goes away when a set makes this the current workout again", async () => {

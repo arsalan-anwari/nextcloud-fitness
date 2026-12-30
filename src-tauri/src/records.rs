@@ -14,8 +14,8 @@ use crate::{
     library::is_library,
     measurements::{Result, normalize_time},
     mhealth::{self, Header, data_point, schema_id},
-    plan::{Plan, check_slug},
-    workouts,
+    plan::{Plan, check_slug, check_weekdays},
+    workouts::{self, check_monday},
 };
 
 const NAMESPACE: &str = "nextcloud-fitness";
@@ -42,7 +42,7 @@ pub static KINDS: [Kind; 7] = [
         table: "plan_round",
         schema: "plan-round",
         key: &["id"],
-        fields: &["plan_id"],
+        fields: &["plan_id", "starts_on", "weekdays"],
     },
     Kind {
         table: "logged_set",
@@ -89,6 +89,8 @@ pub static KINDS: [Kind; 7] = [
 #[derive(Deserialize, Serialize)]
 struct Round {
     plan_id: String,
+    starts_on: Option<String>,
+    weekdays: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -226,6 +228,8 @@ impl Kind {
             "plan_round" => {
                 let round: Round = read(body)?;
                 check_slug(&round.plan_id)?;
+                round.starts_on.as_deref().map_or(Ok(()), check_monday)?;
+                round.weekdays.as_deref().map_or(Ok(()), check_weekdays)?;
                 serde_json::to_value(round)?
             }
             "logged_set" => {
@@ -458,6 +462,10 @@ mod tests {
         [
             ("plan", sample()),
             ("plan", plan),
+            (
+                "plan_round",
+                json!({ "plan_id": "sample", "starts_on": "2026-12-28", "weekdays": "25" }),
+            ),
             ("plan_round", json!({ "plan_id": "sample" })),
             (
                 "logged_set",
@@ -548,6 +556,9 @@ mod tests {
             ("plan", "unknown", json!(1)),
             ("plan_round", "plan_id", json!("")),
             ("plan_round", "plan_id", Value::Null),
+            ("plan_round", "starts_on", json!("2026-12-29")),
+            ("plan_round", "starts_on", json!("2026-13-01")),
+            ("plan_round", "weekdays", json!("52")),
             ("logged_set", "round_id", json!("1")),
             ("logged_set", "week", json!(0)),
             ("logged_set", "week", json!(53)),

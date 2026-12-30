@@ -1785,7 +1785,9 @@ fn two_years() -> Phone {
     let phone = Phone::new();
     let mut plan = sample();
     plan["weeks"] = 12.into();
-    plan["schedule"] = json!([{ "days": vec![plan["schedule"][0]["days"][0].clone(); 5] }]);
+    let mut day = plan["schedule"][0]["days"][0].take();
+    day.as_object_mut().unwrap().remove("weekday");
+    plan["schedule"] = json!([{ "days": vec![day; 5] }]);
     phone.save(plan);
     phone
         .db()
@@ -1812,6 +1814,12 @@ fn two_years() -> Phone {
         )
         .unwrap();
     phone
+}
+
+/// The last of these rounds is over, so there is no workout for today.
+fn log_one_more(phone: &Phone) {
+    let place = json!({ "roundId": phone.active()["roundId"], "week": 11, "day": 1 });
+    phone.log(&place, 8);
 }
 
 #[test]
@@ -1843,7 +1851,7 @@ fn two_years_of_workouts_are_a_file_a_month() {
     });
     assert_eq!((count(&again, "PUT"), count(&again, "GET")), (0, 25));
 
-    phone.log(&phone.place(), 8);
+    log_one_more(&phone);
     let one_set = server.requests(|| {
         phone.sync(&server);
     });
@@ -1865,7 +1873,7 @@ fn how_long_two_years_of_workouts_take() {
         phone.run(&server);
         println!("{what}: {:?}", start.elapsed());
     }
-    phone.log(&phone.place(), 8);
+    log_one_more(&phone);
     let start = Instant::now();
     phone.run(&server);
     println!("one more set: {:?}", start.elapsed());
