@@ -25,6 +25,10 @@ for id in $ids; do
         plank | side-plank | hollow-body-hold) end=1 ;;
         # frame 3 has the same leg forward as frame 1
         mountain-climber) end=2 ;;
+        # frame 3 has very faint lines, and its arms hang too low
+        cable-lateral-raise) start=2 end=1 ;;
+        # the bar hardly moves between frames 1 and 3
+        wrist-curl) start=2 end=1 ;;
     esac
     cp "$assets/frame-$start.svg" "$work/drawings/$id/start.svg"
     cp "$assets/frame-$end.svg" "$work/drawings/$id/end.svg"

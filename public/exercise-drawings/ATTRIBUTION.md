@@ -15,7 +15,7 @@ Changes made for Nextcloud Fitness:
 - Only the exercises the app supports are included, and the files are renamed.
 - Only the start and end pose (frames 1 and 3) are used. The ab wheel rollout uses only frame 2,
   because its other frames show a barbell. The plank, side plank and hollow body hold use only
-  frame 1, and the mountain climber uses frames 1 and 2.
+  frame 1, and the mountain climber, cable lateral raise and wrist curl use frames 1 and 2.
 - The paths are simplified and rounded to one decimal with SVGO to make the files smaller.
 - The app fades between the two poses, in the colours of its theme.
 
