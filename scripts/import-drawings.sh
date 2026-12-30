@@ -18,8 +18,14 @@ for id in $ids; do
     fi
     mkdir "$work/drawings/$id"
     start=1 end=3
-    # these source frames of ab-wheel show a barbell, so both poses use the one with the wheel
-    if [ "$id" = ab-wheel ]; then start=2 end=2; fi
+    case $id in
+        # the other frames show a barbell
+        ab-wheel) start=2 end=2 ;;
+        # a hold has no movement, and the other frames show another position
+        plank | side-plank | hollow-body-hold) end=1 ;;
+        # frame 3 has the same leg forward as frame 1
+        mountain-climber) end=2 ;;
+    esac
     cp "$assets/frame-$start.svg" "$work/drawings/$id/start.svg"
     cp "$assets/frame-$end.svg" "$work/drawings/$id/end.svg"
 done
