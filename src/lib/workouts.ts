@@ -28,6 +28,15 @@ export interface PlanExercise {
   attribution: string;
 }
 
+export interface PlanDay {
+  name: string;
+  /** The same letter is the same workout */
+  letter: string;
+  /** 1 is Monday */
+  weekday: number;
+  items: PlanItem[];
+}
+
 /** The published plan format, see plan.schema.json in the fitness-plans dataset */
 export interface Plan extends PlanSummary {
   schema: 1;
@@ -35,7 +44,7 @@ export interface Plan extends PlanSummary {
   goal?: "general" | "strength" | "gain" | "cut" | "endurance" | "mobility";
   license: string;
   author?: string;
-  schedule: { days: { name: string; items: PlanItem[] }[] }[];
+  schedule: { days: PlanDay[] }[];
   exercises?: PlanExercise[];
   assets?: { path: string; sha256: string; size: number }[];
 }
@@ -82,8 +91,21 @@ export interface Workout {
   week: number;
   day: number;
   name: string;
+  letter: string;
+  weekday: number;
+  /** How many days from today it is planned, negative when that day is over */
+  inDays: number;
+  /** The user is doing it now */
+  busy: boolean;
   items: WorkoutItem[];
   sets: LoggedSet[];
+}
+
+export interface PlannedDay {
+  weekday: number;
+  letter: string;
+  done: boolean;
+  missed: boolean;
 }
 
 export interface ActivePlan {
@@ -91,9 +113,17 @@ export interface ActivePlan {
   planId: string;
   title: string;
   weeks: number;
+  /** The week it is now */
+  week: number;
+  /** The weekday, null before the first week */
+  today: number | null;
+  /** The workouts of this week */
+  days: PlannedDay[];
   done: number;
   total: number;
-  /** null when every workout is done */
+  /** The week and day of every finished workout */
+  finished: [week: number, day: number][];
+  /** To do now or next, null when the plan is over */
   workout: Workout | null;
 }
 
@@ -113,8 +143,9 @@ export const savePlan = (plan: Omit<Plan, "id"> & { id?: string }) =>
 
 export const deletePlan = (id: string) => change<void>("delete_plan", { id });
 
-/** Makes the plan active and starts it from the first workout */
-export const startPlan = (id: string) => change<void>("start_plan", { id });
+/** Makes the plan active. The training days are written like "1245", null leaves them to the plan. */
+export const startPlan = (id: string, weekdays: string | null, nextWeek: boolean) =>
+  change<void>("start_plan", { id, weekdays, nextWeek });
 
 export const getActivePlan = () => invoke<ActivePlan | null>("get_active_plan");
 

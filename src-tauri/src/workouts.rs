@@ -2,12 +2,13 @@ use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+use time::{Date, Weekday, format_description::well_known::Iso8601};
 use uuid::Uuid;
 
 use crate::{
     db::{lock, next_change},
     measurements::{Db, Result, normalize_time},
-    plan::{Item, Plan, check_range, check_reps_or_seconds, check_slug},
+    plan::{Day, Item, Plan, check_range, check_reps_or_seconds, check_slug, check_weekdays},
 };
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -27,16 +28,40 @@ pub struct ActivePlan {
     plan_id: String,
     title: String,
     weeks: u32,
+    /// The week it is now
+    week: u32,
+    /// 1 is Monday, none before the first week
+    today: Option<u32>,
+    days: Vec<PlannedDay>,
     done: usize,
     total: usize,
+    /// The week and day of every finished workout
+    finished: Vec<(u32, u32)>,
+    /// What to do now or next
     workout: Option<Workout>,
 }
 
+/// A workout of this week
 #[derive(Debug, PartialEq, Serialize)]
+pub struct PlannedDay {
+    weekday: u32,
+    letter: char,
+    done: bool,
+    missed: bool,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Workout {
     week: u32,
     day: u32,
     name: String,
+    letter: char,
+    weekday: u32,
+    /// How many days from today it is planned, negative when that day is over
+    in_days: i64,
+    /// Someone is doing it now
+    busy: bool,
     items: Vec<WorkoutItem>,
     sets: Vec<LoggedSet>,
 }
@@ -117,8 +142,13 @@ pub fn delete_plan(db: Db, id: &str) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-pub fn start_plan(db: Db, id: &str) -> Result<(), String> {
-    start(&lock(&db), id).map_err(|e| e.to_string())
+pub fn start_plan(
+    db: Db,
+    id: &str,
+    weekdays: Option<String>,
+    next_week: bool,
+) -> Result<(), String> {
+    start_on(&lock(&db), id, weekdays, next_week).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -171,7 +201,9 @@ const ACTIVITY: &str = "max(r.created_at,
 /// before its plan, until then it does not count.
 fn active_round() -> String {
     format!(
-        "SELECT r.id AS round_id, p.id AS plan_id, p.body, p.deleted
+        "SELECT r.id AS round_id, p.id AS plan_id, p.body, p.deleted, r.weekdays,
+         date(r.created_at, 'localtime') AS started_on,
+         coalesce(r.starts_on, date(r.created_at, 'localtime', 'weekday 0', '-6 days')) AS starts_on
          FROM plan_round r JOIN plan p ON p.id = r.plan_id
          WHERE NOT r.deleted ORDER BY {ACTIVITY} DESC, r.id DESC LIMIT 1"
     )
@@ -212,16 +244,30 @@ pub fn list(db: &Connection) -> Result<Vec<PlanOverview>> {
     Ok(rows)
 }
 
+/// On the days the user chose, while it is the active plan
 pub fn get(db: &Connection, id: &str) -> Result<Plan> {
-    let body: String = db
+    let (body, weekdays): (String, Option<String>) = db
         .query_row(
-            "SELECT body FROM plan WHERE id = ?1 AND NOT deleted",
+            &format!(
+                "SELECT body, (SELECT weekdays FROM ({}) WHERE plan_id = plan.id)
+                 FROM plan WHERE id = ?1 AND NOT deleted",
+                active_round()
+            ),
             [id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?
         .ok_or("plan not found")?;
-    Ok(serde_json::from_str(&body)?)
+    read_plan(&body, weekdays)
+}
+
+fn read_plan(body: &str, weekdays: Option<String>) -> Result<Plan> {
+    let mut plan: Plan = serde_json::from_str(body)?;
+    plan.fill();
+    if let Some(weekdays) = weekdays {
+        plan.train_on(&weekdays);
+    }
+    Ok(plan)
 }
 
 pub fn save(db: &Connection, mut plan: Plan) -> Result<String> {
@@ -240,6 +286,15 @@ pub fn save(db: &Connection, mut plan: Plan) -> Result<String> {
             next_change("plan.changed_at")
         ),
         params![plan.id, body],
+    )?;
+    // The saved plan has the chosen days, see get
+    db.execute(
+        &format!(
+            "UPDATE plan_round SET weekdays = NULL, device_id = (SELECT id FROM device),
+             changed_at = {} WHERE plan_id = ?1 AND weekdays IS NOT NULL",
+            next_change("changed_at")
+        ),
+        [&plan.id],
     )?;
     Ok(plan.id)
 }
@@ -262,14 +317,27 @@ pub fn delete(db: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn start(db: &Connection, plan_id: &str) -> Result<()> {
+    start_on(db, plan_id, None, false)
+}
+
+/// Without weekdays the plan decides
+fn start_on(
+    db: &Connection,
+    plan_id: &str,
+    weekdays: Option<String>,
+    next_week: bool,
+) -> Result<()> {
+    weekdays.as_deref().map_or(Ok(()), check_weekdays)?;
     let started = db.execute(
         &format!(
-            "INSERT INTO plan_round (id, plan_id, created_at, device_id)
-             SELECT ?1, id, {}, (SELECT id FROM device) FROM plan WHERE id = ?2 AND NOT deleted",
+            "INSERT INTO plan_round (id, plan_id, weekdays, starts_on, created_at, device_id)
+             SELECT ?1, id, ?3, date('now', 'localtime', 'weekday 0', iif(?4, '+1 day', '-6 days')),
+             {}, (SELECT id FROM device) FROM plan WHERE id = ?2 AND NOT deleted",
             next_change(&format!("(SELECT max({ACTIVITY}) FROM plan_round r)"))
         ),
-        [&Uuid::new_v4().to_string(), plan_id],
+        params![Uuid::new_v4().to_string(), plan_id, weekdays, next_week],
     )?;
     if started == 0 {
         return Err("plan not found".into());
@@ -277,50 +345,149 @@ pub fn start(db: &Connection, plan_id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn active(db: &Connection) -> Result<Option<ActivePlan>> {
-    let round: Option<(String, String)> = db
+/// The active round, with its plan
+struct Following {
+    round_id: String,
+    plan: Plan,
+    /// How many days ago the Monday of its first week was
+    passed: i64,
+    /// The day it was started, counted from that same Monday
+    started: i64,
+    finished: HashSet<(u32, u32)>,
+}
+
+fn following(db: &Connection, today: &str) -> Result<Option<Following>> {
+    let round: Option<(String, String, Option<String>, i64, i64)> = db
         .query_row(
             &format!(
-                "SELECT round_id, body FROM ({}) WHERE NOT deleted",
+                "SELECT round_id, body, weekdays,
+                 CAST(julianday(?1) - julianday(starts_on) AS INTEGER),
+                 CAST(julianday(started_on) - julianday(starts_on) AS INTEGER)
+                 FROM ({}) WHERE NOT deleted",
                 active_round()
             ),
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            [today],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((round_id, body)) = round else {
+    let Some((round_id, body, weekdays, passed, started)) = round else {
         return Ok(None);
     };
-    let plan: Plan = serde_json::from_str(&body)?;
-    let finished: HashSet<(u32, u32)> = db
+    let finished = db
         .prepare("SELECT week, day FROM finished_workout WHERE round_id = ?1 AND NOT deleted")?
         .query_map([&round_id], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(Following {
+        round_id,
+        plan: read_plan(&body, weekdays)?,
+        passed,
+        started,
+        finished,
+    }))
+}
+
+pub fn active(db: &Connection) -> Result<Option<ActivePlan>> {
+    active_on(db, &today(db)?)
+}
+
+#[cfg(not(test))]
+fn today(db: &Connection) -> Result<String> {
+    Ok(db.query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))?)
+}
+
+/// Tests that don't choose a day have the same outcome on every day of the week.
+#[cfg(test)]
+fn today(db: &Connection) -> Result<String> {
+    let monday = "SELECT date('now', 'localtime', 'weekday 0', '-6 days')";
+    Ok(db.query_row(monday, [], |row| row.get(0))?)
+}
+
+fn active_on(db: &Connection, today: &str) -> Result<Option<ActivePlan>> {
+    let Some(Following {
+        round_id,
+        plan,
+        passed,
+        started,
+        finished,
+    }) = following(db, today)?
+    else {
+        return Ok(None);
+    };
+    let monday = passed.max(0) / 7 * 7;
+    let week = (monday / 7 + 1).min(plan.weeks.into()) as u32;
+    // Read with fill, so every workout has both
+    let weekday = |workout: &Day| workout.weekday.unwrap_or(1);
+    let letter = |workout: &Day| workout.letter.unwrap_or('A');
+    let planned = |week: u32, workout: &Day| i64::from(week * 7 + weekday(workout)) - 8;
+    let is_done = |week, day| finished.contains(&(week, day));
+
+    let mut days: Vec<_> = plan
+        .workouts()
+        .filter(|(of, ..)| *of == week)
+        .map(|(_, day, workout)| PlannedDay {
+            weekday: weekday(workout),
+            letter: letter(workout),
+            done: is_done(week, day),
+            missed: !is_done(week, day) && (started..passed).contains(&planned(week, workout)),
+        })
+        .collect();
+    days.sort_by_key(|day| day.weekday);
+
+    // Someone can train past midnight.
+    let busy: Option<(u32, u32)> = db
+        .query_row(
+            "SELECT week, day FROM logged_set WHERE round_id = ?1 AND NOT deleted
+             AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-12 hours')
+             ORDER BY created_at DESC LIMIT 1",
+            [&round_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
     let left: Vec<_> = plan
         .workouts()
-        .filter(|(week, day, _)| !finished.contains(&(*week, *day)))
+        .filter(|(week, day, _)| !is_done(*week, *day))
         .collect();
-    let total = plan.workouts().count();
     let workout = left
-        .first()
-        .map(|&(week, day, workout)| -> Result<_> {
+        .iter()
+        .map(|&(week, day, workout)| {
+            let is_busy = busy == Some((week, day));
+            (is_busy, planned(week, workout), week, day, workout)
+        })
+        .filter(|(is_busy, planned, ..)| *is_busy || *planned >= monday)
+        // What is missed this week comes before what is next, but after the workout of today.
+        .min_by_key(|(is_busy, planned, ..)| (!is_busy, *planned != passed, *planned))
+        .map(|(busy, planned, week, day, workout)| -> Result<_> {
             Ok(Workout {
                 week,
                 day,
                 name: workout.name.clone(),
-                items: (0..)
-                    .zip(&workout.items)
-                    .map(|(item, planned)| {
-                        workout_item(db, (&round_id, week, day, item), planned.clone())
-                    })
-                    .collect::<Result<_>>()?,
+                letter: letter(workout),
+                weekday: weekday(workout),
+                in_days: planned - passed,
+                busy,
+                items: workout_items(db, &round_id, week, day, workout)?,
                 sets: logged_sets(db, &round_id, week, day)?,
             })
         })
         .transpose()?;
+    let total = plan.workouts().count();
+    let mut places: Vec<_> = finished.iter().copied().collect();
+    places.sort_unstable();
     Ok(Some(ActivePlan {
         done: total - left.len(),
         total,
+        week,
+        today: (passed >= 0).then_some(passed.rem_euclid(7) as u32 + 1),
+        days,
+        finished: places,
         workout,
         round_id,
         plan_id: plan.id,
@@ -334,6 +501,19 @@ pub fn followed(db: &Connection) -> Result<Option<String>> {
     Ok(active(db)?
         .filter(|plan| plan.workout.is_some())
         .map(|plan| plan.plan_id))
+}
+
+fn workout_items(
+    db: &Connection,
+    round_id: &str,
+    week: u32,
+    day: u32,
+    workout: &Day,
+) -> Result<Vec<WorkoutItem>> {
+    (0..)
+        .zip(&workout.items)
+        .map(|(item, planned)| workout_item(db, (round_id, week, day, item), planned.clone()))
+        .collect()
 }
 
 fn workout_item(
@@ -441,13 +621,16 @@ pub fn save_settings(db: &Connection, exercise: &str, own: Settings) -> Result<(
     Ok(())
 }
 
-fn current_items(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<Vec<WorkoutItem>> {
-    active(db)?
-        .filter(|plan| plan.round_id == round_id)
-        .and_then(|plan| plan.workout)
-        .filter(|workout| (workout.week, workout.day) == (week, day))
-        .map(|workout| workout.items)
-        .ok_or_else(|| "this is not the current workout".into())
+fn open_items(db: &Connection, round_id: &str, week: u32, day: u32) -> Result<Vec<WorkoutItem>> {
+    let following = following(db, &today(db)?)?
+        .filter(|active| active.round_id == round_id && !active.finished.contains(&(week, day)))
+        .ok_or("this workout is over")?;
+    let (.., workout) = following
+        .plan
+        .workouts()
+        .find(|place| (place.0, place.1) == (week, day))
+        .ok_or("workout not found")?;
+    workout_items(db, round_id, week, day, workout)
 }
 
 pub fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
@@ -460,7 +643,7 @@ pub fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
         skipped,
     } = change;
     check_slug(&exercise)?;
-    let mut items = current_items(db, &round_id, week, day)?;
+    let mut items = open_items(db, &round_id, week, day)?;
     let index = item as usize;
     let old = items.get(index).ok_or("exercise not found")?;
     let planned = old.swapped_from.as_ref().unwrap_or(&old.target.exercise);
@@ -478,7 +661,7 @@ pub fn save_change(db: &Connection, change: ItemChange) -> Result<WorkoutItem> {
         ),
         params![round_id, week, day, item, swap, skipped],
     )?;
-    items = current_items(db, &round_id, week, day)?;
+    items = open_items(db, &round_id, week, day)?;
     Ok(items.swap_remove(index))
 }
 
@@ -505,6 +688,15 @@ pub fn check_set(
     check_range("reps", reps, 1..=1000)?;
     check_range("seconds", seconds, 1..=7200)?;
     check_range("weight", weight_kg, 0.0..=1000.0)
+}
+
+/// The first day of a round, like 2026-12-28
+pub fn check_monday(day: &str) -> Result<()> {
+    let date = Date::parse(day, &Iso8601::DATE)?;
+    if date.weekday() != Weekday::Monday || date.to_string() != day {
+        return Err(format!("{day:?} is not a Monday").into());
+    }
+    Ok(())
 }
 
 pub fn check_place(week: u32, day: u32, item: u32) -> Result<()> {
@@ -943,5 +1135,160 @@ mod tests {
         assert!(finish(&db, "other", 1, 2).is_err());
         let (again, workout) = current(&db);
         assert_eq!((again.done, workout.day, workout.sets.len()), (1, 2, 0));
+    }
+
+    /// A plan on Monday, Tuesday and Friday, started on a Monday
+    fn week_plan() -> (Connection, String) {
+        let db = open();
+        let mut plan = sample();
+        let day = plan["schedule"][0]["days"][0].clone();
+        let on = |letter: &str, weekday: u32| {
+            let mut day = day.clone();
+            day["name"] = json!(letter);
+            day["letter"] = json!(letter);
+            day["weekday"] = json!(weekday);
+            day
+        };
+        plan["weeks"] = json!(2);
+        plan["schedule"] = json!([{ "days": [on("A", 1), on("B", 2), on("C", 5)] }]);
+        save_json(&db, plan);
+        start(&db, "sample").unwrap();
+        started_at(&db, "2026-12-28T12:00:00Z", "2026-12-28");
+        let round = active(&db).unwrap().unwrap().round_id;
+        (db, round)
+    }
+
+    fn started_at(db: &Connection, time: &str, monday: &str) {
+        let update = "UPDATE plan_round SET created_at = ?1, starts_on = ?2";
+        db.execute(update, [time, monday]).unwrap();
+    }
+
+    /// The days of this week, and the workout to do with how many days from now it is
+    fn on(db: &Connection, today: &str) -> (String, Option<(u32, char, i64)>) {
+        let plan = active_on(db, today).unwrap().unwrap();
+        let show = |day: &PlannedDay| {
+            let mark = if day.done { "+" } else { "" };
+            let missed = if day.missed { "!" } else { "" };
+            format!("{}{}{mark}{missed}", day.letter, day.weekday)
+        };
+        let days: Vec<_> = plan.days.iter().map(show).collect();
+        let workout = plan.workout.map(|w| (w.week, w.letter, w.in_days));
+        (format!("{} {}", plan.week, days.join(" ")), workout)
+    }
+
+    #[test]
+    fn the_plan_follows_the_calendar() {
+        let (db, round) = week_plan();
+        let is = |today: &str, days: &str, workout: Option<(u32, char, i64)>| {
+            assert_eq!(on(&db, today), (days.into(), workout), "{today}");
+        };
+        is("2026-12-28", "1 A1 B2 C5", Some((1, 'A', 0)));
+        finish(&db, &round, 1, 1).unwrap();
+        is("2026-12-28", "1 A1+ B2 C5", Some((1, 'B', 1)));
+        is("2026-12-29", "1 A1+ B2 C5", Some((1, 'B', 0)));
+        is("2026-12-30", "1 A1+ B2! C5", Some((1, 'B', -1)));
+        is("2027-01-01", "1 A1+ B2! C5", Some((1, 'C', 0)));
+        finish(&db, &round, 1, 3).unwrap();
+        is("2027-01-01", "1 A1+ B2! C5+", Some((1, 'B', -3)));
+        finish(&db, &round, 1, 2).unwrap();
+        is("2027-01-01", "1 A1+ B2+ C5+", Some((2, 'A', 3)));
+        is("2027-01-05", "2 A1! B2 C5", Some((2, 'B', 0)));
+        is("2027-01-10", "2 A1! B2! C5!", Some((2, 'A', -6)));
+        is("2027-01-11", "2 A1! B2! C5!", None);
+    }
+
+    #[test]
+    fn a_missed_workout_is_gone_in_the_next_week() {
+        let (db, _) = week_plan();
+        assert_eq!(on(&db, "2027-01-04").1, Some((2, 'A', 0)));
+        let plan = active_on(&db, "2027-01-04").unwrap().unwrap();
+        assert_eq!((plan.done, plan.total, plan.today), (0, 6, Some(1)));
+    }
+
+    #[test]
+    fn days_before_the_start_are_not_missed() {
+        let (db, _) = week_plan();
+        started_at(&db, "2026-12-30T12:00:00Z", "2026-12-28");
+        let expected = ("1 A1 B2 C5".into(), Some((1, 'A', -2)));
+        assert_eq!(on(&db, "2026-12-30"), expected);
+        started_at(&db, "2026-12-30T12:00:00Z", "2027-01-04");
+        let expected = ("1 A1 B2 C5".into(), Some((1, 'A', 5)));
+        assert_eq!(on(&db, "2026-12-30"), expected);
+        assert_eq!(active_on(&db, "2026-12-30").unwrap().unwrap().today, None);
+
+        db.execute("UPDATE plan_round SET starts_on = NULL", [])
+            .unwrap();
+        let expected = ("1 A1 B2 C5!".into(), Some((1, 'A', -6)));
+        assert_eq!(on(&db, "2027-01-03"), expected, "a round without a Monday");
+    }
+
+    #[test]
+    fn a_workout_goes_on_after_midnight() {
+        let (db, round_id) = week_plan();
+        let sunday = active_on(&db, "2027-01-03").unwrap().unwrap();
+        let workout = sunday.workout.unwrap();
+        let place = (workout.week, workout.day);
+        assert_eq!((place, workout.busy), ((1, 1), false));
+        let set = NewSet {
+            round_id,
+            week: 1,
+            day: 3,
+            ..squat(&db)
+        };
+        log(&db, set).unwrap();
+        for today in ["2027-01-03", "2027-01-04"] {
+            let workout = active_on(&db, today).unwrap().unwrap().workout.unwrap();
+            assert_eq!((workout.week, workout.letter, workout.busy), (1, 'C', true));
+        }
+        db.execute(
+            "UPDATE logged_set SET created_at = '2026-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(on(&db, "2027-01-04").1, Some((2, 'A', 0)));
+    }
+
+    #[test]
+    fn chosen_days_last_until_the_plan_is_edited() {
+        let (db, _) = week_plan();
+        for bad in ["", "31", "8"] {
+            assert!(start_on(&db, "sample", Some(bad.into()), false).is_err());
+        }
+        start_on(&db, "sample", Some("367".into()), true).unwrap();
+        let weekdays = |plan: &Plan| -> Vec<_> {
+            let days = plan.schedule[0].days.iter();
+            days.map(|day| day.weekday.unwrap()).collect()
+        };
+        let plan = get(&db, "sample").unwrap();
+        assert_eq!(weekdays(&plan), [3, 6, 7]);
+        let active = active(&db).unwrap().unwrap();
+        let shown: Vec<_> = active.days.iter().map(|day| day.weekday).collect();
+        assert_eq!((shown, active.today), (vec![3, 6, 7], None));
+
+        save(&db, plan).unwrap();
+        let chosen: Option<String> = db
+            .query_row("SELECT max(weekdays) FROM plan_round", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(chosen, None);
+        assert_eq!(weekdays(&get(&db, "sample").unwrap()), [3, 6, 7]);
+    }
+
+    #[test]
+    fn a_round_starts_on_a_monday() {
+        let db = started();
+        start_on(&db, "sample", None, true).unwrap();
+        let days: Vec<String> = db
+            .prepare("SELECT starts_on FROM plan_round ORDER BY starts_on")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(days.len(), 2);
+        assert_ne!(days[0], days[1]);
+        days.iter().for_each(|day| check_monday(day).unwrap());
+        for bad in ["2026-12-29", "20261228", "2026-12-28T00:00:00Z", "monday"] {
+            assert!(check_monday(bad).is_err(), "{bad}");
+        }
     }
 }

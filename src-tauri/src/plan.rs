@@ -59,6 +59,12 @@ pub struct Week {
 #[serde(deny_unknown_fields)]
 pub struct Day {
     pub name: String,
+    /// The same letter is the same workout
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub letter: Option<char>,
+    /// 1 is Monday
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekday: Option<u32>,
     pub items: Vec<Item>,
 }
 
@@ -108,6 +114,17 @@ pub struct Asset {
     pub size: u32,
 }
 
+/// The training days of a week with this many workouts, when a plan does not say
+const SPREAD: [&[u32]; 7] = [
+    &[1],
+    &[1, 4],
+    &[1, 3, 5],
+    &[1, 2, 4, 5],
+    &[1, 2, 3, 4, 5],
+    &[1, 2, 3, 4, 5, 6],
+    &[1, 2, 3, 4, 5, 6, 7],
+];
+
 impl Plan {
     pub fn check(&self) -> Result<()> {
         check_range("schema", self.schema, 1..=1)?;
@@ -125,9 +142,77 @@ impl Plan {
                 check_range("exercises in a day", day.items.len(), 1..=usize::MAX)?;
                 day.items.iter().try_for_each(Item::check)?;
             }
+            week.check_days()?;
         }
         self.exercises.iter().try_for_each(Exercise::check)?;
         self.assets.iter().try_for_each(Asset::check)
+    }
+
+    /// Gives every workout a letter and a weekday when the plan does not have them
+    pub fn fill(&mut self) {
+        for week in &mut self.schedule {
+            if week.days.iter().any(|day| day.weekday.is_none()) {
+                let spread = SPREAD[week.days.len().clamp(1, 7) - 1];
+                for (day, weekday) in week.days.iter_mut().zip(spread) {
+                    day.weekday = Some(*weekday);
+                }
+            }
+        }
+        let mut days = self.schedule.iter().flat_map(|week| &week.days);
+        if days.all(|day| day.letter.is_some()) {
+            return;
+        }
+        let letters = self.letters();
+        let days = self.schedule.iter_mut().flat_map(|week| &mut week.days);
+        for (day, letter) in days.zip(letters) {
+            day.letter = Some(letter);
+        }
+    }
+
+    /// One letter for every name, but never for two different workouts in the same week
+    fn letters(&self) -> Vec<char> {
+        let mut known: Vec<(usize, &Day)> = Vec::new();
+        let mut found = Vec::new();
+        for (week, Week { days }) in self.schedule.iter().enumerate() {
+            for day in days {
+                let same = |(seen, other): &(usize, &Day)| {
+                    other.name == day.name && (*seen != week || other.items == day.items)
+                };
+                let index = known.iter().position(same).unwrap_or(known.len());
+                match known.get_mut(index) {
+                    Some(entry) => *entry = (week, day),
+                    None => known.push((week, day)),
+                }
+                found.push(index);
+            }
+        }
+        if known.len() > 26 {
+            let weeks = self.schedule.iter();
+            return weeks
+                .flat_map(|week| ('A'..).take(week.days.len()))
+                .collect();
+        }
+        let letters: Vec<char> = ('A'..='Z').collect();
+        found.into_iter().map(|index| letters[index]).collect()
+    }
+
+    /// Moves the workouts to these weekdays, written like "1245". Only for a plan with that many
+    /// workouts in every week, because someone can change the plan after choosing the days.
+    pub fn train_on(&mut self, weekdays: &str) {
+        if !self
+            .schedule
+            .iter()
+            .all(|week| week.days.len() == weekdays.len())
+        {
+            return;
+        }
+        for week in &mut self.schedule {
+            let mut days: Vec<_> = week.days.iter_mut().collect();
+            days.sort_by_key(|day| day.weekday);
+            for (day, weekday) in days.into_iter().zip(weekdays.chars()) {
+                day.weekday = weekday.to_digit(10);
+            }
+        }
     }
 
     pub fn workouts(&self) -> impl Iterator<Item = (u32, u32, &Day)> {
@@ -138,6 +223,25 @@ impl Plan {
                     .zip(&template.days)
                     .map(move |(day, workout)| (week, day, workout))
             })
+    }
+}
+
+impl Week {
+    fn check_days(&self) -> Result<()> {
+        for (index, day) in self.days.iter().enumerate() {
+            check_range("weekday", day.weekday, 1..=7)?;
+            check_range("letter", day.letter, 'A'..='Z')?;
+            for other in &self.days[..index] {
+                if day.weekday.is_some() && other.weekday == day.weekday {
+                    return Err("two workouts on one weekday".into());
+                }
+                let same = other.name == day.name && other.items == day.items;
+                if day.letter.is_some() && other.letter == day.letter && !same {
+                    return Err("two workouts with one letter in a week".into());
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -208,6 +312,18 @@ pub fn check_range<T: PartialOrd + Display>(
     Ok(())
 }
 
+/// See Plan::train_on
+pub fn check_weekdays(weekdays: &str) -> Result<()> {
+    let days = weekdays.as_bytes();
+    let valid = !days.is_empty()
+        && days.iter().all(|day| (b'1'..=b'7').contains(day))
+        && days.is_sorted_by(|a, b| a < b);
+    if !valid {
+        return Err(format!("invalid weekdays {weekdays:?}").into());
+    }
+    Ok(())
+}
+
 pub fn check_reps_or_seconds(reps: Option<u32>, seconds: Option<u32>) -> Result<()> {
     if reps.is_some() == seconds.is_some() {
         return Err("give either reps or seconds".into());
@@ -261,18 +377,18 @@ pub mod tests {
             "weeks": 3, "days_per_week": 2, "license": "CC0-1.0", "author": "Me",
             "schedule": [
                 { "days": [
-                    { "name": "A", "items": [
+                    { "name": "A", "letter": "A", "weekday": 1, "items": [
                         { "exercise": "squat", "sets": 3, "reps": 8, "reps_max": 12,
                           "weight_kg": 40.5, "rest_seconds": 90, "note": "Slow" },
                         { "exercise": "plank", "sets": 2, "seconds": 30, "seconds_max": 45,
                           "per_side": true, "rest_seconds": 60 }
                     ] },
-                    { "name": "B", "items": [
+                    { "name": "B", "letter": "B", "weekday": 4, "items": [
                         { "exercise": "my-row", "sets": 3, "reps": 10, "rest_seconds": 90 }
                     ] }
                 ] },
                 { "days": [
-                    { "name": "C", "items": [
+                    { "name": "C", "letter": "C", "weekday": 1, "items": [
                         { "exercise": "squat", "sets": 5, "reps": 5, "rest_seconds": 180 }
                     ] }
                 ] }
@@ -297,6 +413,74 @@ pub mod tests {
     fn keeps_every_field_of_a_valid_plan() {
         let plan = parse(sample()).unwrap();
         assert_eq!(serde_json::to_value(plan).unwrap(), sample());
+    }
+
+    /// The letter and weekday of every workout, per week
+    fn days(plan: &Plan) -> Vec<String> {
+        let show = |day: &Day| format!("{}{}", day.letter.unwrap(), day.weekday.unwrap());
+        let weeks = plan.schedule.iter();
+        weeks
+            .map(|week| week.days.iter().map(show).collect::<Vec<_>>().join(" "))
+            .collect()
+    }
+
+    /// A plan from before letters and weekdays, with a workout per name
+    fn older(weeks: &[&[&str]]) -> Plan {
+        let day = |name: &&str| {
+            let exercise = name.to_lowercase();
+            let items = json!([{ "exercise": exercise, "sets": 3, "reps": 8, "rest_seconds": 90 }]);
+            json!({ "name": name, "items": items })
+        };
+        let mut plan = sample();
+        plan["schedule"] = weeks
+            .iter()
+            .map(|names| json!({ "days": names.iter().map(day).collect::<Vec<_>>() }))
+            .collect();
+        parse(plan).unwrap()
+    }
+
+    #[test]
+    fn an_older_plan_gets_letters_and_weekdays() {
+        let mut plan = older(&[&["Push", "Pull", "Push"], &["Pull", "Push"], &["Legs"]]);
+        plan.fill();
+        assert_eq!(days(&plan), ["A1 B3 A5", "B1 A4", "C1"]);
+        plan.check().unwrap();
+
+        let mut plan = older(&[&["Push", "Push"]]);
+        plan.schedule[0].days[1].items[0].sets = 4;
+        plan.fill();
+        assert_eq!(days(&plan), ["A1 B4"], "two workouts with one name");
+        plan.check().unwrap();
+
+        let names: Vec<_> = (0..28).map(|number| format!("Day{number}")).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let mut plan = older(&names.chunks(7).collect::<Vec<_>>());
+        plan.fill();
+        assert_eq!(days(&plan)[3], "A1 B2 C3 D4 E5 F6 G7", "more than 26 names");
+
+        let mut plan = parse(sample()).unwrap();
+        plan.fill();
+        assert_eq!(serde_json::to_value(plan).unwrap(), sample());
+    }
+
+    #[test]
+    fn workouts_move_to_the_chosen_weekdays() {
+        let mut plan = older(&[&["Push", "Pull", "Push"], &["Pull", "Push", "Pull"]]);
+        plan.fill();
+        plan.schedule[0].days.swap(0, 2);
+        plan.train_on("257");
+        assert_eq!(days(&plan), ["A7 B5 A2", "B2 A5 B7"]);
+        plan.train_on("25");
+        assert_eq!(
+            days(&plan),
+            ["A7 B5 A2", "B2 A5 B7"],
+            "another number of days"
+        );
+
+        for bad in ["", "0", "8", "21", "11", "1,2", "12345678"] {
+            assert!(check_weekdays(bad).is_err(), "{bad}");
+        }
+        check_weekdays("1234567").unwrap();
     }
 
     #[test]
@@ -328,6 +512,12 @@ pub mod tests {
             ("/schedule/0/days", json!([])),
             ("/schedule/0/days/0/name", json!("")),
             ("/schedule/0/days/0/items", json!([])),
+            ("/schedule/0/days/0/weekday", json!(0)),
+            ("/schedule/0/days/0/weekday", json!(8)),
+            ("/schedule/0/days/0/weekday", json!(4)),
+            ("/schedule/0/days/0/letter", json!("a")),
+            ("/schedule/0/days/0/letter", json!("AB")),
+            ("/schedule/0/days/0/letter", json!("B")),
             (first, item(json!({}))),
             (first, item(json!({ "reps": 8, "seconds": 30 }))),
             (first, item(json!({ "reps": 0 }))),

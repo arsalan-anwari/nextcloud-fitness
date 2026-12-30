@@ -17,10 +17,10 @@
     getPlan,
     listPlans,
     savePlan,
-    startPlan,
     type Plan
   } from "../lib/workouts";
   import PlanBuilder from "./PlanBuilder.svelte";
+  import StartPlan from "./StartPlan.svelte";
 
   let { id }: { id: string } = $props();
 
@@ -40,7 +40,6 @@
       update: listed && hasUpdate(listed) ? listed.installed : null
     };
   });
-  let starting = $state(false);
   let deleting = $state(false);
   let replacing = $state(false);
   let busy = $state(false);
@@ -56,7 +55,7 @@
 
   async function load() {
     await loaded.load();
-    if (plan === null) starting = deleting = false;
+    if (plan === null) deleting = false;
     if (!newer) replacing = false;
   }
 
@@ -78,12 +77,8 @@
     busy = false;
   }
 
-  const start = () =>
-    run(async () => {
-      await startPlan(id);
-      status = "Plan started";
-      await load();
-    }, "The plan could not be started. Try again.");
+  const start = (plan: Plan) =>
+    nav.open(StartPlan, { plan, running, onstarted: () => (status = "Plan started") });
 
   const copy = (original: Plan) =>
     run(async () => {
@@ -119,7 +114,7 @@
       <p class="text-ink-muted">{planLength(shown.weeks, shown.days_per_week)}</p>
       {#if active}<Badge filled>Active</Badge>{/if}
     </div>
-    <Button icon="play" disabled={busy} onclick={() => (running ? (starting = true) : start())}>
+    <Button icon="play" disabled={busy} onclick={() => start(shown)}>
       {active ? "Start again" : "Start"}
     </Button>
     <div class="flex flex-wrap gap-2 *:flex-1">
@@ -156,19 +151,6 @@
     <p>This plan was deleted</p>
   {/if}
 </Screen>
-
-<ConfirmDialog
-  title={active ? "Start again?" : "Stop your current plan?"}
-  confirm={active ? "Start again" : "Start this plan"}
-  onconfirm={start}
-  bind:open={starting}
->
-  {#if running}
-    <p>
-      You have done {running.done} of {running.total} workouts of {running.title}. This ends that round.
-    </p>
-  {/if}
-</ConfirmDialog>
 
 <ConfirmDialog title="Update this plan?" confirm="Update" onconfirm={update} bind:open={replacing}>
   <p>Your changed version is kept as a copy.</p>

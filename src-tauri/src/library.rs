@@ -133,7 +133,12 @@ pub async fn get_exercises(app: AppHandle, refresh: bool) -> Result<Vec<Exercise
 
 #[tauri::command]
 pub async fn preview_plan(app: AppHandle, id: String) -> Result<Plan, Error> {
-    blocking(app, move |library, _| library.plan(&library.find(&id)?)).await
+    blocking(app, move |library, _| {
+        let mut plan = library.plan(&library.find(&id)?)?;
+        plan.fill();
+        Ok(plan)
+    })
+    .await
 }
 
 #[tauri::command]

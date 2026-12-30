@@ -278,9 +278,24 @@ uses the files only as a CSS mask, or as an `img` for a WebP. The credit of such
 the exercise detail screen.
 
 Starting a plan begins a new round. The round that was trained in or started last, on any
-phone, is the active plan. The next
-workout is the first one not finished in that round, whatever the weekday. Finished
-workouts and sets belong to a round, so an earlier round never counts.
+phone, is the active plan. Finished workouts and sets belong to a round, so an earlier round
+never counts.
+
+Every workout has a weekday and a letter, and the same letter is the same workout. `Plan::fill`
+gives them to plans from before these existed. A round starts on a Monday (`starts_on`) and
+follows the calendar. `active_on` in `workouts.rs` picks what to do:
+
+1. a workout with a set from the last 12 hours, so training past midnight goes on
+2. the workout of today
+3. the earliest one left in this week, which is one that was missed or one that is coming
+4. the first one of the next week
+
+A workout that is not done before its week is over is gone. The training days the user picks when
+starting (`weekdays`) belong to the round and replace those of the plan. They only fit a plan with
+that many workouts in every week. Saving the plan writes them into the plan and clears them.
+
+`day` in the tables is the place of a workout in its week and not the weekday. So moving a
+workout to another weekday keeps what was done.
 
 The plan builder edits a draft (`src/lib/plans/draft.ts`) and saves the whole plan. It
 writes a repeating schedule out as separate weeks, and keeps the fields it does not show,

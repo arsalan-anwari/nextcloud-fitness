@@ -122,6 +122,11 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sync_remote ADD COLUMN broken INTEGER NOT NULL DEFAULT 0 CHECK (broken IN (0, 1));
     CREATE INDEX logged_set_workout ON logged_set (round_id, week, day);
 ",
+    "
+    -- The Monday of the first week, and the chosen training days like '1245'
+    ALTER TABLE plan_round ADD COLUMN starts_on TEXT;
+    ALTER TABLE plan_round ADD COLUMN weekdays TEXT;
+",
 ];
 
 /// Also after a panic elsewhere, which has already rolled back its transaction

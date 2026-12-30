@@ -10,6 +10,17 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
       "maxLength": 64
+    },
+    "starts_on": {
+      "description": "The Monday of the first week. Without it, the week of the creation time is the first.",
+      "type": "string",
+      "format": "date"
+    },
+    "weekdays": {
+      "description": "The training days the person chose, such as 1245 for Monday, Tuesday, Thursday and Friday. Without it, the plan decides.",
+      "type": "string",
+      "pattern": "^1?2?3?4?5?6?7?$",
+      "minLength": 1
     }
   },
   "required": ["plan_id"]

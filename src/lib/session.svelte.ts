@@ -1,5 +1,6 @@
 import { capitalize, exercises } from "./exercises/exercises";
 import { isTimed, planWeeks } from "./plans/draft";
+import { workoutTitle } from "./plans/week";
 import { restTimer } from "./rest/timer.svelte";
 import { toRfc3339 } from "./ui/datetime";
 import { readNumber } from "./ui/number";
@@ -75,7 +76,7 @@ export class Session {
   #planExercises;
 
   constructor(roundId: string, workout: Workout, planExercises: PlanExercise[] = [], readonly planId = "") {
-    this.name = workout.name;
+    this.name = workoutTitle(workout.letter);
     this.#merge(workout);
     this.index = resumeAt(workout.items, workout.sets);
     this.#ref = { roundId, week: workout.week, day: workout.day };
@@ -232,17 +233,18 @@ export class Session {
       this.problem = `${name} is no longer in your plan.`;
       return;
     }
-    const finished =
-      plan &&
-      planWeeks(plan)[week - 1]?.days[day - 1] &&
-      (!workout || workout.week > week || (workout.week === week && workout.day > day));
+    const finished = plan && active?.finished.some((place) => place[0] === week && place[1] === day);
+    if (plan && !finished && planWeeks(plan)[week - 1]?.days[day - 1]) {
+      this.notice = null;
+      return;
+    }
     this.notice = {
       text: finished
         ? "Finished on your other phone"
         : plan
           ? "Your plan has changed"
           : "Stopped on your other phone",
-      next: !!workout
+      next: !!workout && (workout.busy || workout.inDays === 0)
     };
   }
 

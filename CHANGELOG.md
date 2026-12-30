@@ -20,7 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plan tab: open, start, edit, copy and delete your own plans. Starting a plan or deleting one asks
   first when it would stop the round you are doing.
 - Plan builder: make a plan of up to 52 weeks with your own days, sets, reps or seconds, weight and
-  rest time, and copy a day or a week. Leaving with unsaved changes asks first.
+  rest time, and copy a week. Leaving with unsaved changes asks first.
+- Workouts are on days of the week. Home shows your week, whether today is a rest day or a workout
+  day, and which workout it is: A, B, C and so on. One workout can be on several days.
+- Choose your training days when you start a plan.
+- A missed workout can still be done in the same week. After that the plan goes on with the next one.
 - A short description, steps and common mistakes for all 132 exercises.
 - Follow today's workout from Home: change weight and reps in place and tick off each set. Every
   set is saved at once, so you can stop at any moment and continue at the same exercise.
