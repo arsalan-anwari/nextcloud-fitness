@@ -10,7 +10,9 @@ Nextcloud.
 
 **[Download the APK](https://arsalan-anwari.github.io/nextcloud-fitness/)**
 
-<img src="packaging/repo/html/showcase.gif" width="300" alt="The home screen, a workout, the weight chart, the exercises and the workout plans">
+| Light | Dark |
+| --- | --- |
+| <img src="packaging/repo/html/showcase.gif" width="300" alt="The home screen, a workout, the weight chart, the exercises and the workout plans, in the light theme"> | <img src="packaging/repo/html/showcase-dark.gif" width="300" alt="The same screens in the dark theme"> |
 
 ## Features
 
