@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <title>Download nextcloud-fitness</title>
+    <meta name="description" content="Fitness tracker for Android that syncs to your own Nextcloud." />
+    <meta property="og:title" content="Download nextcloud-fitness" />
+    <meta property="og:description" content="Fitness tracker for Android that syncs to your own Nextcloud." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://arsalan-anwari.github.io/nextcloud-fitness/showcase.gif" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --accent: light-dark(oklch(0.52 0.16 250), oklch(0.76 0.12 250));
+        --on-accent: light-dark(white, oklch(0.2 0.04 250));
+        --surface: light-dark(oklch(0.985 0.006 250), oklch(0.18 0.01 250));
+        --raised: light-dark(oklch(0.95 0.016 250), oklch(0.27 0.02 250));
+        --ink: light-dark(oklch(0.22 0.01 250), oklch(0.94 0.01 250));
+        --ink-muted: light-dark(oklch(0.46 0.02 250), oklch(0.74 0.02 250));
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 3rem 1.25rem;
+        background: var(--surface);
+        color: var(--ink);
+        font: 1rem/1.55 system-ui, sans-serif;
+      }
+
+      main {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 3rem;
+        max-width: 60rem;
+        margin: 0 auto;
+      }
+
+      .text {
+        flex: 1 1 20rem;
+        max-width: 30rem;
+      }
+
+      .icon {
+        width: 4.5rem;
+        height: 4.5rem;
+        border-radius: 1rem;
+      }
+
+      h1 {
+        margin: 1rem 0 0.5rem;
+        font-size: clamp(1.75rem, 7vw, 2.5rem);
+        line-height: 1.15;
+      }
+
+      h2 {
+        margin: 2rem 0 0.5rem;
+        font-size: 1.125rem;
+      }
+
+      p {
+        margin: 0.5rem 0;
+      }
+
+      ol {
+        margin: 0;
+        padding-left: 1.25rem;
+      }
+
+      a {
+        color: var(--accent);
+      }
+
+      a:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .button {
+        display: block;
+        margin: 1.5rem 0 0.5rem;
+        padding: 0.875rem 1.5rem;
+        border-radius: 1rem;
+        background: var(--accent);
+        color: var(--on-accent);
+        font-weight: 600;
+        text-align: center;
+        text-decoration: none;
+      }
+
+      .muted {
+        color: var(--ink-muted);
+        font-size: 0.875rem;
+      }
+
+      .showcase {
+        width: min(18rem, 100%);
+        height: auto;
+        border: 0.5rem solid var(--raised);
+        border-radius: 1.75rem;
+      }
+
+      footer {
+        margin-top: 3rem;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="text">
+        <img class="icon" src="icon.svg" alt="" />
+        <h1>nextcloud-fitness</h1>
+        <p>Track your weight and follow your workouts on Android, and keep the data on your own Nextcloud.</p>
+        <a class="button" href="https://github.com/arsalan-anwari/nextcloud-fitness/releases/latest/download/nextcloud-fitness.apk">Download APK</a>
+        <p class="muted">
+          Android 7 or newer, 64-bit ARM.
+          <a href="https://github.com/arsalan-anwari/nextcloud-fitness/releases/latest">What's new</a>
+        </p>
+        <h2>Install</h2>
+        <ol>
+          <li>Open the downloaded file on your phone.</li>
+          <li>Allow the install when Android asks.</li>
+          <li>To sync, connect your Nextcloud in Settings.</li>
+        </ol>
+        <p class="muted">To update, install the newer APK over the old one. Your data stays.</p>
+      </div>
+      <img class="showcase" src="showcase.gif" width="360" height="780" alt="The home screen, a workout, the weight chart, the exercises and the workout plans" />
+    </main>
+    <footer class="muted">
+      <p>
+        <a href="https://github.com/arsalan-anwari/nextcloud-fitness">Source code</a>, Apache 2.0. Exercise drawings
+        <a href="https://github.com/arsalan-anwari/nextcloud-fitness/blob/main/public/exercise-drawings/ATTRIBUTION.md">CC BY-SA 4.0</a>.
+      </p>
+      <p>An independent project, not affiliated with or endorsed by Nextcloud GmbH.</p>
+    </footer>
+  </body>
+</html>

@@ -21,6 +21,8 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     env:
+      # without a version, so the download page can link to the newest release
+      APK: nextcloud-fitness.apk
       NDK: 28.2.13676358
       BUILD_TOOLS: 36.0.0
     steps:
@@ -33,7 +35,6 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match package.json $version" >&2
             exit 1
           fi
-          echo "APK=nextcloud-fitness-$version.apk" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
