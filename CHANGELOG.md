@@ -3,10 +3,11 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 1.0.0 - 2026-12-30
+
+The first release.
 
 ### Added
-- Project scaffold: Tauri 2, Svelte 5, Bits UI, and an APK built by GitHub Actions.
 - Explore, Home and Plan tabs. The Android back button goes back before it leaves the app.
 - An animated drawing for each of the 132 exercises, available offline.
 - Log your weight, waist, other body sizes and body fat, for now or an earlier moment.
@@ -48,10 +49,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loaded from YouTube before you tap.
 - Large text no longer hides what you type in a number field or cuts off the tab bar.
 - Better videos and texts for exercises reach the app without an update.
-
-### Changed
-- Plank, side plank and hollow body hold show one still drawing, and the mountain climber moves its leg.
-- Clearer movement in the drawings of the cable lateral raise and the wrist curl.
-- Much less text on every screen.
-- A swapped exercise counts reps or seconds by itself.
-- Home shows an empty weight chart until you log your first weight.

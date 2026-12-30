@@ -1,23 +1,46 @@
 # nextcloud-fitness
 
 [![CI](https://github.com/arsalan-anwari/nextcloud-fitness/actions/workflows/ci.yml/badge.svg)](https://github.com/arsalan-anwari/nextcloud-fitness/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/arsalan-anwari/nextcloud-fitness)](https://github.com/arsalan-anwari/nextcloud-fitness/releases/latest)
 [![license](https://img.shields.io/github/license/arsalan-anwari/nextcloud-fitness)](LICENSE)
 [![Plans](https://img.shields.io/badge/plans-fitness--plans-1a1b27?logo=huggingface&logoColor=white)](https://huggingface.co/datasets/arsalan-anwari/fitness-plans)
 
-An open source fitness tracker for Android. Log your weight and measurements,
-follow a workout plan, and keep the data on your own Nextcloud.
+Track your weight and follow your workouts on Android, and keep the data on your own
+Nextcloud.
 
-**Status: early development.** The project builds, but there is no release yet.
+**[Download the APK](https://arsalan-anwari.github.io/nextcloud-fitness/)**
 
-## Planned
+<img src="packaging/repo/html/showcase.gif" width="300" alt="The home screen, a workout, the weight chart, the exercises and the workout plans">
 
-- Daily weight, waist and body measurements, with charts to follow a cut or a gain
-- Sync to your own Nextcloud, stored as Open mHealth JSON
-- Workout plans from a [public library](https://huggingface.co/datasets/arsalan-anwari/fitness-plans), or your own
-- An animated drawing, instructions and a short video per exercise
-- Rest timers that vibrate and play a quiet sound
+## Features
 
-Everything is entered by hand. There is no sensor or Bluetooth support.
+- **Workouts:** Home shows whether today is a rest day or a workout day. Tick off each set,
+  and a timer vibrates and plays a soft sound when your rest is over, also with the screen off.
+- **Plans:** follow a plan from the [public library](https://huggingface.co/datasets/arsalan-anwari/fitness-plans),
+  change it, or build your own for the days you train.
+- **132 exercises:** each with an animated drawing, steps, common mistakes and a video. Tap a
+  muscle on the body to find them.
+- **Measurements:** weight, waist, other body sizes and body fat, with charts.
+- **Goals:** set a goal to cut, gain or maintain, and see whether you are on track.
+- **Your data:** works offline. Connect your Nextcloud to sync, stored as
+  [Open mHealth](https://www.openmhealth.org) JSON in your own files. There are no ads and no tracking.
+
+You enter everything by hand, in kilograms and centimeters. The app does not read sensors or
+Bluetooth devices.
+
+## Installing
+
+You need a 64-bit ARM phone with Android 7 or newer.
+
+1. Get the APK from the [download page](https://arsalan-anwari.github.io/nextcloud-fitness/)
+   or from [Releases](https://github.com/arsalan-anwari/nextcloud-fitness/releases).
+2. Open it on your phone and allow the install when Android asks.
+3. To sync, open Settings in the app and connect your Nextcloud. This is optional.
+
+The app does not update itself. Install a newer APK over the old one, your data stays.
+
+The app connects to your own Nextcloud, to Hugging Face for plans and exercises, and to YouTube
+when you tap a video.
 
 ## Development
 
@@ -63,9 +86,9 @@ needs `curl` and `jq`.
 
 ## Releasing
 
-1. Set the version in `package.json` and add its entry to `CHANGELOG.md`.
-2. Push a matching tag, such as `v0.1.0`. The workflow attaches the signed APK to
-   a new GitHub release.
+1. Set the version with `npm version --no-git-tag-version` and add its entry to `CHANGELOG.md`.
+2. Push a matching tag, such as `v1.0.0`. The workflow attaches the signed APK to
+   a new GitHub release. The download page always links to the newest one.
 
 ## License
 
