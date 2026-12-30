@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Plank, side plank and hollow body hold show one still drawing, and the mountain climber moves its leg.
+- Clearer movement in the drawings of the cable lateral raise and the wrist curl.
 - Much less text on every screen.
 - A swapped exercise counts reps or seconds by itself.
 - Home shows an empty weight chart until you log your first weight.
